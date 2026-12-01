@@ -1,1 +1,2236 @@
-CODES_NOTES.txt
+********************** CODESHARE-1 **************
+
+Assessment link- https://skillupwithlevelup.com/frontier
+
+
+***** Infy - Training - Nov 2026 ****
+
+Step A1 – Register an app in Microsoft Entra ID
+1.	Go to entra.microsoft.com > Identity > Applications > App registrations > + New registration.
+2.	Name: HRPolicyConnector. Supported account types: Single tenant. Leave Redirect URI empty. Click Register.
+3.	On the Overview page, copy the Application (client) ID and Directory (tenant) ID.
+4.	Go to API permissions > + Add a permission > Microsoft Graph > Application permissions. 
+   Add ExternalConnection.ReadWrite.OwnedBy and ExternalItem.ReadWrite.OwnedBy.
+5.	Click Grant admin consent for <tenant>. Both permissions must show a green tick.
+6.	Go to Certificates & secrets > + New client secret. Name: lab-secret, expiry: 6 months. Copy the secret Value immediately (it is shown only once).
+
+
+Step A2 – Get an access token
+Open PowerShell and run the following (replace the three placeholder values):
+
+$tenantId = "<TENANT-ID>"
+$clientId = "<CLIENT-ID>"
+$secret   = "<CLIENT-SECRET>"
+$connId   = ""     # connection id used in ALL later steps
+ 
+$body = @{
+  grant_type    = "client_credentials"
+  client_id     = $clientId
+  client_secret = $secret
+  scope         = "https://graph.microsoft.com/.default"
+}
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" `
+  -Body $body).access_token
+ 
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+# Quick check – should print the first characters of the token
+$token.Substring(0,20)
+
+
+########### Triener End - App details #####
+
+$tenantId = "f2980373-0d26-4bc0-ac66-7229a3736fa4"
+$clientId = "0fe4b26c-e687-4ba4-8ffb-f7129a9afdff"
+$secret   = "sdY8Q~Sr45kKTehTNwHrievDG5iU-dlO_IZ51c01"
+$connId   = "hrpolicies"     # connection id used in ALL later steps
+ 
+$body = @{
+  grant_type    = "client_credentials"
+  client_id     = $clientId
+  client_secret = $secret
+  scope         = "https://graph.microsoft.com/.default"
+}
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" `
+  -Body $body).access_token
+ 
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+ 
+# Quick check – should print the first characters of the token
+$token.Substring(0,20)
+
+######## In case token is not displayed -> please type:  $token.Substring(0,20) 
+
+
+
+*************Step A3 – Create the connection ****
+
+$conn = @{
+  id          = $connId
+  name        = "Contoso HR Policies"
+  description = "HR policy documents for Contoso employees. Use for leave, WFH, travel and reimbursement questions."
+} | ConvertTo-Json
+ 
+try {
+  Invoke-RestMethod -Method Post -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections" -Body $conn
+} catch { $_.ErrorDetails.Message }
+
+
+********* Cross check the ConnID details - 
+
+Invoke-RestMethod -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId"
+
+
+Expected result: the connection details with state : draft. Draft is normal until the schema is registered.
+
+############################################################
+
+Step A4 – Register the schema
+********************************************
+
+$schema = @{
+  baseType   = "microsoft.graph.externalItem"
+  properties = @(
+    @{ name="title";        type="String";   isSearchable=$true;  isRetrievable=$true; isQueryable=$true; labels=@("title") }
+    @{ name="category";     type="String";   isSearchable=$false; isRetrievable=$true; isQueryable=$true; isRefinable=$true }
+    @{ name="url";          type="String";   isRetrievable=$true; labels=@("url") }
+    @{ name="lastModified"; type="DateTime"; isRetrievable=$true; isQueryable=$true; labels=@("lastModifiedDateTime") }
+  )
+} | ConvertTo-Json -Depth 5
+ 
+try {
+  $r = Invoke-WebRequest -UseBasicParsing -Method Patch -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/schema" -Body $schema
+  "Status: $($r.StatusCode)"
+} catch { $_.ErrorDetails.Message }
+
+
+Expected result: Status: 202 (accepted – provisioning started).
+
+***********************************************************************
+
+Day- 3 - Steps 
+=============================
+
+Step A5 – Ingest items (sample HR policies)
+
+$items = @(
+  @{ id="leave01"; title="Annual Leave Policy"; category="Leave";
+     text="Contoso employees get 27 days of annual leave per year. Up to 9 days can be carried forward. Leave requests must be raised 5 working days in advance in the PeopleHub portal." }
+  @{ id="wfh01"; title="Work From Home Policy"; category="WFH";
+     text="Employees may work from home 3 days a week. A monthly WFH allowance of Rs 2,350 is paid with salary. Fridays are mandatory office days." }
+  @{ id="travel01"; title="Travel Reimbursement Policy"; category="Travel";
+     text="Domestic travel claims must be submitted within 21 days. Hotel limit is Rs 6,500 per night in metro cities. Claims above Rs 50,000 need VP approval." }
+)
+ 
+foreach ($i in $items) {
+  $body = @{
+    acl        = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+    properties = @{
+      title    = $i.title
+      category = $i.category
+      url      = "https://hr.contoso.com/policies/$($i.id)"
+      "lastModified@odata.type" = "#DateTime"
+      lastModified = (Get-Date).ToUniversalTime().ToString("o")
+    }
+    content = @{ type="text"; value=$i.text }
+  } | ConvertTo-Json -Depth 5
+ 
+  try {
+    Invoke-RestMethod -Method Put -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$($i.id)" `
+      -Body $body | Out-Null
+    Write-Host "OK  - Ingested $($i.id)" -ForegroundColor Green
+  } catch {
+    Write-Host "ERR - $($i.id): $($_.ErrorDetails.Message)" -ForegroundColor Red
+  }
+}
+
+**************If error - troubleshooting steps 
+
+The fix
+You're in the same tenant and app as yesterday (f2980373... / fc923f34...), where copilotapp1 is already created and ready. So don't create anything new. Just point to it:
+
+$connId = "copilotapp1"
+
+# Confirm it's still there and ready
+
+(Invoke-RestMethod -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId").state
+
+
+
+
+******* Step A6 – Verify
+
+#Cross check - leave01
+
+Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/leave01"
+
+#Cross check  - wfh01
+
+Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/wfh01"
+
+#Cross check- travel01
+
+Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/travel01"
+
+
+
+****** Error- Try this -- Creating a New Connection ******
+
+$connId = "devhrconnect"
+$conn = @{ id=$connId; name="Dev HR Connector"; description="HR policy documents for Contoso employees. Use for leave, WFH, travel and reimbursement questions." } | ConvertTo-Json
+try {
+  Invoke-RestMethod -Method Post -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections" -Body $conn
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+
+
+#####################
+
+Part B – Build and Deploy the Declarative Agent
+
+#################################################
+
+
+Step B1 – Create the agent project
+1.	In VS Code, click the Agents Toolkit icon on the left bar.
+2.	Click Create a New Agent/App.
+3.	Select Declarative Agent > No Action.
+
+
+
+******** Step B2 – Write the instructions
+
+Open appPackage/instruction.txt, delete everything, and paste
+
+You are the Contoso HR Policy Assistant.
+ 
+Rules:
+- Answer ONLY using information from the Contoso HR Policies connector.
+- Always mention the policy name you used in your answer.
+- If the answer is not in the policies, reply exactly:
+  "I couldn't find this in HR policies. Please contact hr@contoso.com."
+- Keep answers short, in bullet points.
+- Do not give legal advice or salary negotiation advice.
+- Be polite and professional.
+
+
+*************** Step B3 – Configure declarativeAgent.json
+
+1.	Open appPackage/declarativeAgent.json.
+
+2.	Keep the $schema and version lines exactly as the toolkit generated them (they will be the latest supported version).
+3.	Replace the rest of the file so it looks like the sample below. Use the same connection id you created in Part A.
+
+{
+  "$schema": "<keep what the toolkit generated>",
+  "version": "<keep what the toolkit generated>",
+  "name": "Contoso HR Assistant",
+  "description": "Answers employee questions about leave, work from home and travel reimbursement policies.",
+  "instructions": "$[file('instruction.txt')]",
+  "capabilities": [
+    {
+      "name": "GraphConnectors",
+      "connections": [
+        { "connection_id": "hrpolicies" }
+      ]
+    }
+  ],
+  "conversation_starters": [
+    { "title": "Annual leave",  "text": "How many days of annual leave do I get?" },
+    { "title": "WFH allowance", "text": "What is the work from home allowance?" },
+    { "title": "Hotel limit",   "text": "What is the hotel limit for metro cities?" }
+  ]
+}
+
+
+
+************  Update manifest.json
+
+Open appPackage/manifest.json and edit only these fields:
+
+"name": {
+  "short": "Contoso HR Assistant",
+  "full": "Contoso HR Policy Assistant"
+},
+"description": {
+  "short": "Ask HR policy questions.",
+  "full": "An agent that answers Contoso employee questions about leave, work from home and travel reimbursement using HR policy data."
+},
+
+"developer": {
+  "name": "Avyukti Labs",
+  "websiteUrl": "https://www.example.com",
+  "privacyUrl": "https://www.example.com/privacy",
+  "termsOfUseUrl": "https://www.example.com/terms"
+}
+
+****** Step B6 – Test the agent
+
+1.	Open https://m365.cloud.microsoft/chat (Edge or Chrome) with the same account.
+
+2.	In the right pane, select Contoso HR Assistant (dev). Click See more or press Ctrl+F5 if it is not visible.
+
+3.	The three conversation starters appear. Run the test prompts in the table below.
+
+
+************Step B7 – Publish to the organization
+
+As the developer:
+1.	In Agents Toolkit, go to Lifecycle > Publish and confirm. The app is submitted to the org catalog as Pending approval.
+As the admin:
+1.	Go to admin.teams.microsoft.com > Teams apps > Manage apps.
+2.	Filter by Publishing status = Submitted (or search "Contoso HR Assistant").
+3.	Open the app, review the details and click Publish.
+4.	In admin.microsoft.com > Settings > Integrated apps (Agents section), set availability to specific users/groups (e.g. an "HR Pilot" group) or the entire organization.
+As an end user:
+1.	Open Copilot Chat > Agents / Get agents, find Contoso HR Assistant and add it.
+2.	It can take a few hours (up to 24) to appear for users – mention this in class rather than showing it live.
+
+
+
+******* Adaptive - Cards & Demos :
+
+Step 1 – Reconnect your PowerShell session
+
+$tenantId = "<TENANT-ID>"
+$clientId = "<CLIENT-ID>"
+$secret   = "<CLIENT-SECRET>"
+$connId   = "hrpolicies"        # use the SAME id you created in Part 1
+ 
+$body = @{ grant_type="client_credentials"; client_id=$clientId;
+           client_secret=$secret; scope="https://graph.microsoft.com/.default" }
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" -Body $body).access_token
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+$token.Substring(0,20)
+ 
+ 
+# Confirm the connection is still ready
+(Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId").state
+
+
+***** Step 2 – Create an "HR Managers" security group
+1.	Go to entra.microsoft.com > Groups > All groups > New group.
+2.	Group type: Security. Name: HR Managers. Membership type: Assigned.
+3.	Under Members, add User A only. Do NOT add User B. Click Create.
+4.	Open the new group and copy its Object ID.
+
+
+
+******* Step 3 – Ingest a restricted item (group ACL)
+
+This item is visible only to members of HR Managers:
+
+
+$groupId = "<HR-MANAGERS-GROUP-OBJECT-ID>"
+ 
+$body = @{
+  acl = @(@{ type="group"; value=$groupId; accessType="grant" })
+  properties = @{
+    title    = "Salary Revision Policy 2026"
+    category = "Compensation"
+    url      = "https://hr.contoso.com/policies/salary01"
+    "lastModified@odata.type" = "#DateTime"
+    lastModified = (Get-Date).ToUniversalTime().ToString("o")
+  }
+  content = @{ type="text"; value="CONFIDENTIAL - HR Managers only. Annual salary increments for 2026 range from 8% to 12% based on rating. Revised salaries are effective from 1 April 2026." }
+} | ConvertTo-Json -Depth 5
+ 
+try {
+  Invoke-RestMethod -Method Put -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/salary01" -Body $body | Out-Null
+  "OK - salary01 ingested"
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+
+******************** Step 4 – Add a new policy and update an existing one
+
+*** 4a. Add a new item (Expense Policy):
+
+
+$body = @{
+  acl = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+  properties = @{
+    title="Expense Claim Policy"; category="Finance"
+    url="https://hr.contoso.com/policies/expense01"
+    "lastModified@odata.type"="#DateTime"
+    lastModified=(Get-Date).ToUniversalTime().ToString("o")
+  }
+  content = @{ type="text"; value="Team lunch claims are capped at Rs 800 per person per month. Mobile bill reimbursement is up to Rs 1,200 per month. Receipts must be uploaded in PeopleHub within 30 days." }
+} | ConvertTo-Json -Depth 5
+ 
+Invoke-RestMethod -Method Put -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01" -Body $body | Out-Null
+"OK - expense01 ingested"
+
+******* 4b. Update an existing item (WFH allowance changes from Rs 2,350 to Rs 2,800):
+
+$body = @{
+  acl = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+  properties = @{
+    title="Work From Home Policy"; category="WFH"
+    url="https://hr.contoso.com/policies/wfh01"
+    "lastModified@odata.type"="#DateTime"
+    lastModified=(Get-Date).ToUniversalTime().ToString("o")
+  }
+  content = @{ type="text"; value="UPDATED: Employees may work from home 3 days a week. The monthly WFH allowance is now Rs 2,800 (revised from Rs 2,350). Fridays are mandatory office days." }
+} | ConvertTo-Json -Depth 5
+ 
+Invoke-RestMethod -Method Put -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/wfh01" -Body $body | Out-Null
+"OK - wfh01 updated"
+
+********** Step 5 – Verify the index
+
+"leave01","wfh01","travel01","expense01","salary01" | ForEach-Object {
+  try {
+    $it = Invoke-RestMethod -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$_"
+    "OK   $_  ->  $($it.properties.title)"
+  } catch { "MISS $_  (HTTP $($_.Exception.Response.StatusCode.value__))" }
+}
+
+
+############Step 6 – Tune the declarative agent
+
+In VS Code, open the HRPolicyAgent project from Part 1.
+6a. Update `appPackage/instruction.txt`:
+
+You are the Contoso HR Policy Assistant.
+ 
+Rules:
+- Answer ONLY using information from the Contoso HR Policies connector.
+- Always mention the policy name you used and keep the citation.
+- If a policy was updated, give the latest value only.
+- If the answer is not in the policies, reply exactly:
+  "I couldn't find this in HR policies. Please contact hr@contoso.com."
+- Never guess numbers. Never use general web knowledge.
+- Keep answers short, in bullet points.
+
+
+
+********** 6b. Add a conversation starter in `appPackage/declarativeAgent.json`:
+{ "title": "Expenses", "text": "What is the team lunch claim limit?" }
+
+********* 6c. Bump the version in appPackage/manifest.json (for example "version": "1.0.1").
+
+
+****** 6d. In Agents Toolkit, click Lifecycle > Provision. Wait for Provision succeeded.
+
+
+
+
+######################################################################################
+
+***********************DAY - 4: 26th Nov 2026 ***************************************
+
+######################################################################################
+
+
+***** Delete an item and confirm removal
+Invoke-RestMethod -Method Delete -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01"
+
+
+**** IF any error - like Connection ID blank - please use below query to recreate Connection id $connId & try to delete an item:
+
+$connId = "copilotapp1"      # replace with the id shown in Step 1
+"connId = [$connId]"         # confirm it's no longer empty
+
+
+try {
+  Invoke-RestMethod -Method Delete -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01"
+  "OK - expense01 deleted"
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+
+**************** Troubleshooting steps:
+
+$tb = @{ grant_type="client_credentials"; client_id=$clientId;
+         client_secret=$secret; scope="https://graph.microsoft.com/.default" }
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" -Body $tb).access_token
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+
+$p = $token.Split('.')[1].Replace('-','+').Replace('_','/'); while ($p.Length % 4) { $p += '=' }
+"ROLES:"; ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p)) | ConvertFrom-Json).roles
+
+---- Permsisions :
+
+foreach ($i in $items) {
+  $body = @{
+    acl        = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+    properties = @{ title=$i.title; category=$i.category; url="https://hr.contoso.com/policies/$($i.id)";
+                    "lastModified@odata.type"="#DateTime"; lastModified=(Get-Date).ToUniversalTime().ToString("o") }
+    content    = @{ type="text"; value=$i.text }
+  } | ConvertTo-Json -Depth 5
+  try {
+    Invoke-RestMethod -Method Put -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$($i.id)" -Body $body | Out-Null
+    Write-Host "OK  - $($i.id)" -ForegroundColor Green
+  } catch {
+    Write-Host "ERR - $($i.id): HTTP $($_.Exception.Response.StatusCode.value__)" -ForegroundColor Red
+  }
+}
+
+
+####### Verify 
+
+foreach ($id in "leave01","wfh01","travel01") {
+  try {
+    $it = Invoke-RestMethod -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$id"
+    "OK   $id -> $($it.properties.title)"
+  } catch { "MISS $id (HTTP $($_.Exception.Response.StatusCode.value__))" }
+}
+
+######## create new schema -
+
+$connId = "sayyedapp2"
+
+# 1. Create the connection
+$conn = @{ id=$connId; name="Sayyed HR Policies"; description="HR policy documents for Contoso employees. Use for leave, WFH, travel and reimbursement questions." } | ConvertTo-Json
+try { Invoke-RestMethod -Method Post -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections" -Body $conn | Out-Null; "Created" }
+catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+# 2. Register the schema
+$schema = @{ baseType="microsoft.graph.externalItem"; properties=@(
+  @{ name="title"; type="String"; isSearchable=$true; isRetrievable=$true; isQueryable=$true; labels=@("title") }
+  @{ name="category"; type="String"; isSearchable=$false; isRetrievable=$true; isQueryable=$true; isRefinable=$true }
+  @{ name="url"; type="String"; isRetrievable=$true; labels=@("url") }
+  @{ name="lastModified"; type="DateTime"; isRetrievable=$true; isQueryable=$true; labels=@("lastModifiedDateTime") }
+)} | ConvertTo-Json -Depth 5
+try { $r = Invoke-WebRequest -UseBasicParsing -Method Patch -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/schema" -Body $schema; "Schema: $($r.StatusCode)" }
+catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+# 3. Wait for ready
+do { $s = (Invoke-RestMethod -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId").state
+     "$(Get-Date -Format T)  state = $s"; if ($s -ne "ready") { Start-Sleep 60 } } until ($s -eq "ready")
+
+########## Ingest the item & delete :
+
+
+$items = @(
+  @{ id="leave01"; title="Annual Leave Policy"; category="Leave";
+     text="Contoso employees get 27 days of annual leave per year. Up to 9 days can be carried forward. Leave requests must be raised 5 working days in advance in the PeopleHub portal." }
+  @{ id="wfh01"; title="Work From Home Policy"; category="WFH";
+     text="Employees may work from home 3 days a week. A monthly WFH allowance of Rs 2,350 is paid with salary. Fridays are mandatory office days." }
+  @{ id="travel01"; title="Travel Reimbursement Policy"; category="Travel";
+     text="Domestic travel claims must be submitted within 21 days. Hotel limit is Rs 6,500 per night in metro cities. Claims above Rs 50,000 need VP approval." }
+  @{ id="expense01"; title="Expense Claim Policy"; category="Finance";
+     text="Team lunch claims are capped at Rs 800 per person per month. Mobile bill reimbursement is up to Rs 1,200 per month. Receipts must be uploaded in PeopleHub within 30 days." }
+)
+
+foreach ($i in $items) {
+  $body = @{
+    acl        = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+    properties = @{ title=$i.title; category=$i.category; url="https://hr.contoso.com/policies/$($i.id)";
+                    "lastModified@odata.type"="#DateTime"; lastModified=(Get-Date).ToUniversalTime().ToString("o") }
+    content    = @{ type="text"; value=$i.text }
+  } | ConvertTo-Json -Depth 5
+  try {
+    Invoke-RestMethod -Method Put -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$($i.id)" -Body $body | Out-Null
+    Write-Host "OK  - $($i.id)" -ForegroundColor Green
+  } catch {
+    Write-Host "ERR - $($i.id): HTTP $($_.Exception.Response.StatusCode.value__)" -ForegroundColor Red
+  }
+}
+
+
+###### try this
+
+try {
+  Invoke-RestMethod -Method Delete -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01"
+  "OK - expense01 deleted"
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__)" }
+
+
+#######################################################################################
+************** Part 1 – OpenAPI Plugin Integration & Adaptive Card Rendering   
+###########################################################################
+
+Step 1 – Scaffold the agent with an API plugin
+1.	In VS Code, click the Agents Toolkit icon > Create a New Agent/App.
+2.	Select Declarative Agent.
+3.	Select Add an Action.
+4.	Select Start with a New API.
+5.	Authentication type: None (we add OAuth in Step 9).
+6.	Programming language: TypeScript.
+7.	Choose a folder (e.g. C:\Labs) and name the app RepairsAgent. Press Enter.
+VS Code opens the project. Run npm install in the terminal if the toolkit does not do it automatically.
+
+
+########### Step 5 – Design the Adaptive Card
+
+Open appPackage/adaptiveCards/listRepairs.json. Replace it with this richer template:
+{
+  "type": "AdaptiveCard",
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "version": "1.5",
+  "body": [
+    { "type": "TextBlock", "text": "${title}", "size": "Medium",
+      "weight": "Bolder", "wrap": true },
+    { "type": "TextBlock", "text": "${description}", "isSubtle": true, "wrap": true },
+    { "type": "FactSet", "facts": [
+        { "title": "Ticket",      "value": "${id}" },
+        { "title": "Assigned to", "value": "${assignedTo}" },
+        { "title": "Date",        "value": "${date}" }
+    ]},
+    { "type": "Image", "url": "${image}", "size": "Medium",
+      "$when": "${image != null}" }
+  ],
+  "actions": [
+    { "type": "Action.OpenUrl", "title": "View image", "url": "${image}" }
+  ]
+}
+
+####################
+
+1.	Open https://adaptivecards.io/designer in the browser.
+2.	Paste the card JSON into the Card Payload Editor.
+3.	Paste one record from repairsData.json into the Sample Data Editor.
+4.	Show how ${title}, ${assignedTo} etc. fill in live. Change a field name to show what happens when it does not match (the raw ${...} text appears).
+5.	Save the file in VS Code.
+
+
+-> Image: URL: https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSR42TvB0ELPVQw8i0K7F5BxcfzYhWDOT9LDIqkdjHsYg&s=10
+
+################ Step 6 – Run locally (F5)
+1.	In VS Code, open Run and Debug (Ctrl+Shift+D).
+2.	Select the profile Preview in Copilot (Edge) and press F5.
+3.	The toolkit will: start the Azure Function on http://localhost:7071, create a dev tunnel (public HTTPS URL), write it into OPENAPI_SERVER_URL, then provision 
+     the app to your tenant.
+4.	Sign in to the dev tunnel and Microsoft 365 if prompted.
+5.	Edge opens Microsoft 365 Copilot Chat. Select RepairsAgent (local) / (dev) from the agents pane.
+Quick API check (optional): open http://localhost:7071/api/repairs in a browser. You should see the JSON with a results array.
+
+
+
+---- install 
+
+winget install Microsoft.Azure.FunctionsCoreTools
+
+#########
+
+cd C:\Labs\RepairsAgent
+npm install
+npm run build
+az login
+
+az functionapp list --query "[].{name:name, rg:resourceGroup}" -o table
+
+
+func azure functionapp publish <function-app-name>
+
+---install npm
+
+npm install -g azure-functions-core-tools@4 --unsafe-perm true
+
+
+func --version      # should show 4.x
+
+####### 
+
+cd C:\Users\admin\AgentsToolkitProjects\RepairsAgent
+npm run build
+func azure functionapp publish sz37k6w8-7071
+
+#######
+
+npm uninstall -g azure-functions-core-tools
+npm install -g --allow-scripts=azure-functions-core-tools azure-functions-core-tools@4
+func --version
+
+
+
+######## m365 - copilot agent - Search - RepairAgent
+
+Prompt	Expected result
+List all repairs	 ------> Plugin called; one Adaptive Card per repair
+Which repairs are ---------> assigned to Karin?	Call with ?assignedTo=Karin; filtered cards only
+Show me details of the oil change repair	 ----> Card with FactSet: ticket, assignee, date
+What is the capital of France?	---> Plugin NOT called (no matching function)
+
+
+
+
+*************************************************
+
+#########   DAY - 5 - Demo Steps 
+
+*************************************************
+
+Step A1 – Scaffold a custom engine agent
+
+1.	VS Code > Agents Toolkit > Create a New Agent/App.
+2.	Select Custom Engine Agent > Basic Custom Engine Agent (an AI chat agent).
+3.	Language: TypeScript (or JavaScript).
+4.	LLM service: Azure OpenAI (or OpenAI). Enter the API key, endpoint and deployment name when prompted, or later in env/.env.playground.user / env/.env.dev.user.
+5.	Folder: C:\Labs. App name: StatefulAgent. Press Enter.
+6.	Run npm install in the terminal if it does not run automatically.
+
+
+
+###################### OpenAPi - Details : Users with : users@SinghEstate.onmicrosoft.com  Tenancy***********
+
+# This file includes environment variables that will not be committed to git by default. You can set these environment variables in your CI/CD system for your project.
+
+# Secrets. Keys prefixed with `SECRET_` will be masked in Microsoft 365 Agents Toolkit logs.
+SECRET_AZURE_OPENAI_API_KEY=1KePOpQqXO3GWpunlR2TPjjrqlIq0jaRQeZvyYOJJjw01pI0xBkRJQQJ99CKACYeBjFXJ3w3AAAAACOGbkAJ
+AZURE_OPENAI_ENDPOINT='https://infy-training-foundry1.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='model-router'
+
+################################# OpenAPi - Details : Users with purohitenterprises Tenancy *******:
+
+SECRET_AZURE_OPENAI_API_KEY=6574fOzNuwjxaRdCoV1bg0usNV3uPgq1jl1x8UPN9ts4hWlANbcJJQQJ99CKACYeBjFXJ3w3AAAAACOGDhge
+AZURE_OPENAI_ENDPOINT='https://infyfoundry1.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='gpt-5-mini'
+
+########################## OpenAPi - Details : Users with yadaventerprises Tenancy ***********
+
+SECRET_AZURE_OPENAI_API_KEY=EDbTMCiIqedubDHAoifV9LmQEeHDvFoJr2IwTGYNCDvNvhTD7xkPJQQJ99CKACfhMk5XJ3w3AAAAACOGz511
+AZURE_OPENAI_ENDPOINT='https://tuser14-2425-resource.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='gpt-5-mini'
+
+************ Step A3 – Add conversation and user state
+-----> Open src/agent.ts. Add the code below (adapt names to your template; the pattern is the same). It counts messages per conversation and remembers the user’s name across conversations.
+
+import { AgentApplication, MemoryStorage, TurnState } from "@microsoft/agents-hosting";
+ 
+const storage = new MemoryStorage();            // dev only - use Blob/Cosmos in prod
+export const agentApp = new AgentApplication<TurnState>({ storage });
+ 
+// Command: remember my name (USER state - survives new conversations)
+agentApp.onMessage(/^my name is (.+)/i, async (context, state) => {
+  const name = context.activity.text.replace(/^my name is /i, "").trim();
+  state.user.name = name;
+  await context.sendActivity(`Nice to meet you, ${name}. I'll remember that.`);
+});
+ 
+// Command: reset the conversation (CONVERSATION state)
+agentApp.onMessage("/reset", async (context, state) => {
+  state.deleteConversationState();
+  await context.sendActivity("Conversation state cleared.");
+});
+ 
+// Every other message
+agentApp.onActivity("message", async (context, state) => {
+  const count = (state.conversation.count ?? 0) + 1;
+  state.conversation.count = count;               // CONVERSATION state
+  const name = state.user.name ?? "there";        // USER state
+  await context.sendActivity(`Hi ${name}! This is message #${count} in this conversation.`);
+  // ...then call the LLM as the template already does
+});
+
+
+
+
+##########################################################################################################################
+******************************************************************************************************************************
+******************************************************************************************************************************
+****************************************** CODESHARE-2 ********************************************************
+******************************************************************************************************************************
+##########################################################################################################################
+
+
+Assessment link- https://skillupwithlevelup.com/frontier
+
+
+***** Infy - Training - Nov 2026 ****
+
+Step A1 – Register an app in Microsoft Entra ID
+1.	Go to entra.microsoft.com > Identity > Applications > App registrations > + New registration.
+2.	Name: HRPolicyConnector. Supported account types: Single tenant. Leave Redirect URI empty. Click Register.
+3.	On the Overview page, copy the Application (client) ID and Directory (tenant) ID.
+4.	Go to API permissions > + Add a permission > Microsoft Graph > Application permissions. 
+   Add ExternalConnection.ReadWrite.OwnedBy and ExternalItem.ReadWrite.OwnedBy.
+5.	Click Grant admin consent for <tenant>. Both permissions must show a green tick.
+6.	Go to Certificates & secrets > + New client secret. Name: lab-secret, expiry: 6 months. Copy the secret Value immediately (it is shown only once).
+
+
+Step A2 – Get an access token
+Open PowerShell and run the following (replace the three placeholder values):
+
+$tenantId = "<TENANT-ID>"
+$clientId = "<CLIENT-ID>"
+$secret   = "<CLIENT-SECRET>"
+$connId   = ""     # connection id used in ALL later steps
+ 
+$body = @{
+  grant_type    = "client_credentials"
+  client_id     = $clientId
+  client_secret = $secret
+  scope         = "https://graph.microsoft.com/.default"
+}
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" `
+  -Body $body).access_token
+ 
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+# Quick check – should print the first characters of the token
+$token.Substring(0,20)
+
+
+########### Triener End - App details #####
+
+$tenantId = "f2980373-0d26-4bc0-ac66-7229a3736fa4"
+$clientId = "0fe4b26c-e687-4ba4-8ffb-f7129a9afdff"
+$secret   = "sdY8Q~Sr45kKTehTNwHrievDG5iU-dlO_IZ51c01"
+$connId   = "hrpolicies"     # connection id used in ALL later steps
+ 
+$body = @{
+  grant_type    = "client_credentials"
+  client_id     = $clientId
+  client_secret = $secret
+  scope         = "https://graph.microsoft.com/.default"
+}
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" `
+  -Body $body).access_token
+ 
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+ 
+# Quick check – should print the first characters of the token
+$token.Substring(0,20)
+
+######## In case token is not displayed -> please type:  $token.Substring(0,20) 
+
+
+
+*************Step A3 – Create the connection ****
+
+$conn = @{
+  id          = $connId
+  name        = "Contoso HR Policies"
+  description = "HR policy documents for Contoso employees. Use for leave, WFH, travel and reimbursement questions."
+} | ConvertTo-Json
+ 
+try {
+  Invoke-RestMethod -Method Post -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections" -Body $conn
+} catch { $_.ErrorDetails.Message }
+
+
+********* Cross check the ConnID details - 
+
+Invoke-RestMethod -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId"
+
+
+Expected result: the connection details with state : draft. Draft is normal until the schema is registered.
+
+############################################################
+
+Step A4 – Register the schema
+********************************************
+
+$schema = @{
+  baseType   = "microsoft.graph.externalItem"
+  properties = @(
+    @{ name="title";        type="String";   isSearchable=$true;  isRetrievable=$true; isQueryable=$true; labels=@("title") }
+    @{ name="category";     type="String";   isSearchable=$false; isRetrievable=$true; isQueryable=$true; isRefinable=$true }
+    @{ name="url";          type="String";   isRetrievable=$true; labels=@("url") }
+    @{ name="lastModified"; type="DateTime"; isRetrievable=$true; isQueryable=$true; labels=@("lastModifiedDateTime") }
+  )
+} | ConvertTo-Json -Depth 5
+ 
+try {
+  $r = Invoke-WebRequest -UseBasicParsing -Method Patch -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/schema" -Body $schema
+  "Status: $($r.StatusCode)"
+} catch { $_.ErrorDetails.Message }
+
+
+Expected result: Status: 202 (accepted – provisioning started).
+
+***********************************************************************
+
+Day- 3 - Steps 
+=============================
+
+Step A5 – Ingest items (sample HR policies)
+
+$items = @(
+  @{ id="leave01"; title="Annual Leave Policy"; category="Leave";
+     text="Contoso employees get 27 days of annual leave per year. Up to 9 days can be carried forward. Leave requests must be raised 5 working days in advance in the PeopleHub portal." }
+  @{ id="wfh01"; title="Work From Home Policy"; category="WFH";
+     text="Employees may work from home 3 days a week. A monthly WFH allowance of Rs 2,350 is paid with salary. Fridays are mandatory office days." }
+  @{ id="travel01"; title="Travel Reimbursement Policy"; category="Travel";
+     text="Domestic travel claims must be submitted within 21 days. Hotel limit is Rs 6,500 per night in metro cities. Claims above Rs 50,000 need VP approval." }
+)
+ 
+foreach ($i in $items) {
+  $body = @{
+    acl        = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+    properties = @{
+      title    = $i.title
+      category = $i.category
+      url      = "https://hr.contoso.com/policies/$($i.id)"
+      "lastModified@odata.type" = "#DateTime"
+      lastModified = (Get-Date).ToUniversalTime().ToString("o")
+    }
+    content = @{ type="text"; value=$i.text }
+  } | ConvertTo-Json -Depth 5
+ 
+  try {
+    Invoke-RestMethod -Method Put -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$($i.id)" `
+      -Body $body | Out-Null
+    Write-Host "OK  - Ingested $($i.id)" -ForegroundColor Green
+  } catch {
+    Write-Host "ERR - $($i.id): $($_.ErrorDetails.Message)" -ForegroundColor Red
+  }
+}
+
+**************If error - troubleshooting steps 
+
+The fix
+You're in the same tenant and app as yesterday (f2980373... / fc923f34...), where copilotapp1 is already created and ready. So don't create anything new. Just point to it:
+
+$connId = "copilotapp1"
+
+# Confirm it's still there and ready
+
+(Invoke-RestMethod -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId").state
+
+
+
+
+******* Step A6 – Verify
+
+#Cross check - leave01
+
+Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/leave01"
+
+#Cross check  - wfh01
+
+Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/wfh01"
+
+#Cross check- travel01
+
+Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/travel01"
+
+
+
+****** Error- Try this -- Creating a New Connection ******
+
+$connId = "devhrconnect"
+$conn = @{ id=$connId; name="Dev HR Connector"; description="HR policy documents for Contoso employees. Use for leave, WFH, travel and reimbursement questions." } | ConvertTo-Json
+try {
+  Invoke-RestMethod -Method Post -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections" -Body $conn
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+
+
+#####################
+
+Part B – Build and Deploy the Declarative Agent
+
+#################################################
+
+
+Step B1 – Create the agent project
+1.	In VS Code, click the Agents Toolkit icon on the left bar.
+2.	Click Create a New Agent/App.
+3.	Select Declarative Agent > No Action.
+
+
+
+******** Step B2 – Write the instructions
+
+Open appPackage/instruction.txt, delete everything, and paste
+
+You are the Contoso HR Policy Assistant.
+ 
+Rules:
+- Answer ONLY using information from the Contoso HR Policies connector.
+- Always mention the policy name you used in your answer.
+- If the answer is not in the policies, reply exactly:
+  "I couldn't find this in HR policies. Please contact hr@contoso.com."
+- Keep answers short, in bullet points.
+- Do not give legal advice or salary negotiation advice.
+- Be polite and professional.
+
+
+*************** Step B3 – Configure declarativeAgent.json
+
+1.	Open appPackage/declarativeAgent.json.
+
+2.	Keep the $schema and version lines exactly as the toolkit generated them (they will be the latest supported version).
+3.	Replace the rest of the file so it looks like the sample below. Use the same connection id you created in Part A.
+
+{
+  "$schema": "<keep what the toolkit generated>",
+  "version": "<keep what the toolkit generated>",
+  "name": "Contoso HR Assistant",
+  "description": "Answers employee questions about leave, work from home and travel reimbursement policies.",
+  "instructions": "$[file('instruction.txt')]",
+  "capabilities": [
+    {
+      "name": "GraphConnectors",
+      "connections": [
+        { "connection_id": "hrpolicies" }
+      ]
+    }
+  ],
+  "conversation_starters": [
+    { "title": "Annual leave",  "text": "How many days of annual leave do I get?" },
+    { "title": "WFH allowance", "text": "What is the work from home allowance?" },
+    { "title": "Hotel limit",   "text": "What is the hotel limit for metro cities?" }
+  ]
+}
+
+
+
+************  Update manifest.json
+
+Open appPackage/manifest.json and edit only these fields:
+
+"name": {
+  "short": "Contoso HR Assistant",
+  "full": "Contoso HR Policy Assistant"
+},
+"description": {
+  "short": "Ask HR policy questions.",
+  "full": "An agent that answers Contoso employee questions about leave, work from home and travel reimbursement using HR policy data."
+},
+
+"developer": {
+  "name": "Avyukti Labs",
+  "websiteUrl": "https://www.example.com",
+  "privacyUrl": "https://www.example.com/privacy",
+  "termsOfUseUrl": "https://www.example.com/terms"
+}
+
+****** Step B6 – Test the agent
+
+1.	Open https://m365.cloud.microsoft/chat (Edge or Chrome) with the same account.
+
+2.	In the right pane, select Contoso HR Assistant (dev). Click See more or press Ctrl+F5 if it is not visible.
+
+3.	The three conversation starters appear. Run the test prompts in the table below.
+
+
+************Step B7 – Publish to the organization
+
+As the developer:
+1.	In Agents Toolkit, go to Lifecycle > Publish and confirm. The app is submitted to the org catalog as Pending approval.
+As the admin:
+1.	Go to admin.teams.microsoft.com > Teams apps > Manage apps.
+2.	Filter by Publishing status = Submitted (or search "Contoso HR Assistant").
+3.	Open the app, review the details and click Publish.
+4.	In admin.microsoft.com > Settings > Integrated apps (Agents section), set availability to specific users/groups (e.g. an "HR Pilot" group) or the entire organization.
+As an end user:
+1.	Open Copilot Chat > Agents / Get agents, find Contoso HR Assistant and add it.
+2.	It can take a few hours (up to 24) to appear for users – mention this in class rather than showing it live.
+
+
+
+******* Adaptive - Cards & Demos :
+
+Step 1 – Reconnect your PowerShell session
+
+$tenantId = "<TENANT-ID>"
+$clientId = "<CLIENT-ID>"
+$secret   = "<CLIENT-SECRET>"
+$connId   = "hrpolicies"        # use the SAME id you created in Part 1
+ 
+$body = @{ grant_type="client_credentials"; client_id=$clientId;
+           client_secret=$secret; scope="https://graph.microsoft.com/.default" }
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" -Body $body).access_token
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+$token.Substring(0,20)
+ 
+ 
+# Confirm the connection is still ready
+(Invoke-RestMethod -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId").state
+
+
+***** Step 2 – Create an "HR Managers" security group
+1.	Go to entra.microsoft.com > Groups > All groups > New group.
+2.	Group type: Security. Name: HR Managers. Membership type: Assigned.
+3.	Under Members, add User A only. Do NOT add User B. Click Create.
+4.	Open the new group and copy its Object ID.
+
+
+
+******* Step 3 – Ingest a restricted item (group ACL)
+
+This item is visible only to members of HR Managers:
+
+
+$groupId = "<HR-MANAGERS-GROUP-OBJECT-ID>"
+ 
+$body = @{
+  acl = @(@{ type="group"; value=$groupId; accessType="grant" })
+  properties = @{
+    title    = "Salary Revision Policy 2026"
+    category = "Compensation"
+    url      = "https://hr.contoso.com/policies/salary01"
+    "lastModified@odata.type" = "#DateTime"
+    lastModified = (Get-Date).ToUniversalTime().ToString("o")
+  }
+  content = @{ type="text"; value="CONFIDENTIAL - HR Managers only. Annual salary increments for 2026 range from 8% to 12% based on rating. Revised salaries are effective from 1 April 2026." }
+} | ConvertTo-Json -Depth 5
+ 
+try {
+  Invoke-RestMethod -Method Put -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/salary01" -Body $body | Out-Null
+  "OK - salary01 ingested"
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+
+******************** Step 4 – Add a new policy and update an existing one
+
+*** 4a. Add a new item (Expense Policy):
+
+
+$body = @{
+  acl = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+  properties = @{
+    title="Expense Claim Policy"; category="Finance"
+    url="https://hr.contoso.com/policies/expense01"
+    "lastModified@odata.type"="#DateTime"
+    lastModified=(Get-Date).ToUniversalTime().ToString("o")
+  }
+  content = @{ type="text"; value="Team lunch claims are capped at Rs 800 per person per month. Mobile bill reimbursement is up to Rs 1,200 per month. Receipts must be uploaded in PeopleHub within 30 days." }
+} | ConvertTo-Json -Depth 5
+ 
+Invoke-RestMethod -Method Put -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01" -Body $body | Out-Null
+"OK - expense01 ingested"
+
+******* 4b. Update an existing item (WFH allowance changes from Rs 2,350 to Rs 2,800):
+
+$body = @{
+  acl = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+  properties = @{
+    title="Work From Home Policy"; category="WFH"
+    url="https://hr.contoso.com/policies/wfh01"
+    "lastModified@odata.type"="#DateTime"
+    lastModified=(Get-Date).ToUniversalTime().ToString("o")
+  }
+  content = @{ type="text"; value="UPDATED: Employees may work from home 3 days a week. The monthly WFH allowance is now Rs 2,800 (revised from Rs 2,350). Fridays are mandatory office days." }
+} | ConvertTo-Json -Depth 5
+ 
+Invoke-RestMethod -Method Put -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/wfh01" -Body $body | Out-Null
+"OK - wfh01 updated"
+
+********** Step 5 – Verify the index
+
+"leave01","wfh01","travel01","expense01","salary01" | ForEach-Object {
+  try {
+    $it = Invoke-RestMethod -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$_"
+    "OK   $_  ->  $($it.properties.title)"
+  } catch { "MISS $_  (HTTP $($_.Exception.Response.StatusCode.value__))" }
+}
+
+
+############Step 6 – Tune the declarative agent
+
+In VS Code, open the HRPolicyAgent project from Part 1.
+6a. Update `appPackage/instruction.txt`:
+
+You are the Contoso HR Policy Assistant.
+ 
+Rules:
+- Answer ONLY using information from the Contoso HR Policies connector.
+- Always mention the policy name you used and keep the citation.
+- If a policy was updated, give the latest value only.
+- If the answer is not in the policies, reply exactly:
+  "I couldn't find this in HR policies. Please contact hr@contoso.com."
+- Never guess numbers. Never use general web knowledge.
+- Keep answers short, in bullet points.
+
+
+
+********** 6b. Add a conversation starter in `appPackage/declarativeAgent.json`:
+{ "title": "Expenses", "text": "What is the team lunch claim limit?" }
+
+********* 6c. Bump the version in appPackage/manifest.json (for example "version": "1.0.1").
+
+
+****** 6d. In Agents Toolkit, click Lifecycle > Provision. Wait for Provision succeeded.
+
+
+
+
+######################################################################################
+
+***********************DAY - 4: 26th Nov 2026 ***************************************
+
+######################################################################################
+
+
+***** Delete an item and confirm removal
+Invoke-RestMethod -Method Delete -Headers $headers `
+  -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01"
+
+
+**** IF any error - like Connection ID blank - please use below query to recreate Connection id $connId & try to delete an item:
+
+$connId = "copilotapp1"      # replace with the id shown in Step 1
+"connId = [$connId]"         # confirm it's no longer empty
+
+
+try {
+  Invoke-RestMethod -Method Delete -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01"
+  "OK - expense01 deleted"
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+
+**************** Troubleshooting steps:
+
+$tb = @{ grant_type="client_credentials"; client_id=$clientId;
+         client_secret=$secret; scope="https://graph.microsoft.com/.default" }
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token" -Body $tb).access_token
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+
+$p = $token.Split('.')[1].Replace('-','+').Replace('_','/'); while ($p.Length % 4) { $p += '=' }
+"ROLES:"; ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p)) | ConvertFrom-Json).roles
+
+---- Permsisions :
+
+foreach ($i in $items) {
+  $body = @{
+    acl        = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+    properties = @{ title=$i.title; category=$i.category; url="https://hr.contoso.com/policies/$($i.id)";
+                    "lastModified@odata.type"="#DateTime"; lastModified=(Get-Date).ToUniversalTime().ToString("o") }
+    content    = @{ type="text"; value=$i.text }
+  } | ConvertTo-Json -Depth 5
+  try {
+    Invoke-RestMethod -Method Put -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$($i.id)" -Body $body | Out-Null
+    Write-Host "OK  - $($i.id)" -ForegroundColor Green
+  } catch {
+    Write-Host "ERR - $($i.id): HTTP $($_.Exception.Response.StatusCode.value__)" -ForegroundColor Red
+  }
+}
+
+
+####### Verify 
+
+foreach ($id in "leave01","wfh01","travel01") {
+  try {
+    $it = Invoke-RestMethod -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$id"
+    "OK   $id -> $($it.properties.title)"
+  } catch { "MISS $id (HTTP $($_.Exception.Response.StatusCode.value__))" }
+}
+
+######## create new schema -
+
+$connId = "sayyedapp2"
+
+# 1. Create the connection
+$conn = @{ id=$connId; name="Sayyed HR Policies"; description="HR policy documents for Contoso employees. Use for leave, WFH, travel and reimbursement questions." } | ConvertTo-Json
+try { Invoke-RestMethod -Method Post -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections" -Body $conn | Out-Null; "Created" }
+catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+# 2. Register the schema
+$schema = @{ baseType="microsoft.graph.externalItem"; properties=@(
+  @{ name="title"; type="String"; isSearchable=$true; isRetrievable=$true; isQueryable=$true; labels=@("title") }
+  @{ name="category"; type="String"; isSearchable=$false; isRetrievable=$true; isQueryable=$true; isRefinable=$true }
+  @{ name="url"; type="String"; isRetrievable=$true; labels=@("url") }
+  @{ name="lastModified"; type="DateTime"; isRetrievable=$true; isQueryable=$true; labels=@("lastModifiedDateTime") }
+)} | ConvertTo-Json -Depth 5
+try { $r = Invoke-WebRequest -UseBasicParsing -Method Patch -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/schema" -Body $schema; "Schema: $($r.StatusCode)" }
+catch { "HTTP $($_.Exception.Response.StatusCode.value__) $($_.ErrorDetails.Message)" }
+
+# 3. Wait for ready
+do { $s = (Invoke-RestMethod -Headers $headers -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId").state
+     "$(Get-Date -Format T)  state = $s"; if ($s -ne "ready") { Start-Sleep 60 } } until ($s -eq "ready")
+
+########## Ingest the item & delete :
+
+
+$items = @(
+  @{ id="leave01"; title="Annual Leave Policy"; category="Leave";
+     text="Contoso employees get 27 days of annual leave per year. Up to 9 days can be carried forward. Leave requests must be raised 5 working days in advance in the PeopleHub portal." }
+  @{ id="wfh01"; title="Work From Home Policy"; category="WFH";
+     text="Employees may work from home 3 days a week. A monthly WFH allowance of Rs 2,350 is paid with salary. Fridays are mandatory office days." }
+  @{ id="travel01"; title="Travel Reimbursement Policy"; category="Travel";
+     text="Domestic travel claims must be submitted within 21 days. Hotel limit is Rs 6,500 per night in metro cities. Claims above Rs 50,000 need VP approval." }
+  @{ id="expense01"; title="Expense Claim Policy"; category="Finance";
+     text="Team lunch claims are capped at Rs 800 per person per month. Mobile bill reimbursement is up to Rs 1,200 per month. Receipts must be uploaded in PeopleHub within 30 days." }
+)
+
+foreach ($i in $items) {
+  $body = @{
+    acl        = @(@{ type="everyone"; value="everyone"; accessType="grant" })
+    properties = @{ title=$i.title; category=$i.category; url="https://hr.contoso.com/policies/$($i.id)";
+                    "lastModified@odata.type"="#DateTime"; lastModified=(Get-Date).ToUniversalTime().ToString("o") }
+    content    = @{ type="text"; value=$i.text }
+  } | ConvertTo-Json -Depth 5
+  try {
+    Invoke-RestMethod -Method Put -Headers $headers `
+      -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/$($i.id)" -Body $body | Out-Null
+    Write-Host "OK  - $($i.id)" -ForegroundColor Green
+  } catch {
+    Write-Host "ERR - $($i.id): HTTP $($_.Exception.Response.StatusCode.value__)" -ForegroundColor Red
+  }
+}
+
+
+###### try this
+
+try {
+  Invoke-RestMethod -Method Delete -Headers $headers `
+    -Uri "https://graph.microsoft.com/v1.0/external/connections/$connId/items/expense01"
+  "OK - expense01 deleted"
+} catch { "HTTP $($_.Exception.Response.StatusCode.value__)" }
+
+
+#######################################################################################
+************** Part 1 – OpenAPI Plugin Integration & Adaptive Card Rendering   
+###########################################################################
+
+Step 1 – Scaffold the agent with an API plugin
+1.	In VS Code, click the Agents Toolkit icon > Create a New Agent/App.
+2.	Select Declarative Agent.
+3.	Select Add an Action.
+4.	Select Start with a New API.
+5.	Authentication type: None (we add OAuth in Step 9).
+6.	Programming language: TypeScript.
+7.	Choose a folder (e.g. C:\Labs) and name the app RepairsAgent. Press Enter.
+VS Code opens the project. Run npm install in the terminal if the toolkit does not do it automatically.
+
+
+########### Step 5 – Design the Adaptive Card
+
+Open appPackage/adaptiveCards/listRepairs.json. Replace it with this richer template:
+{
+  "type": "AdaptiveCard",
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "version": "1.5",
+  "body": [
+    { "type": "TextBlock", "text": "${title}", "size": "Medium",
+      "weight": "Bolder", "wrap": true },
+    { "type": "TextBlock", "text": "${description}", "isSubtle": true, "wrap": true },
+    { "type": "FactSet", "facts": [
+        { "title": "Ticket",      "value": "${id}" },
+        { "title": "Assigned to", "value": "${assignedTo}" },
+        { "title": "Date",        "value": "${date}" }
+    ]},
+    { "type": "Image", "url": "${image}", "size": "Medium",
+      "$when": "${image != null}" }
+  ],
+  "actions": [
+    { "type": "Action.OpenUrl", "title": "View image", "url": "${image}" }
+  ]
+}
+
+####################
+
+1.	Open https://adaptivecards.io/designer in the browser.
+2.	Paste the card JSON into the Card Payload Editor.
+3.	Paste one record from repairsData.json into the Sample Data Editor.
+4.	Show how ${title}, ${assignedTo} etc. fill in live. Change a field name to show what happens when it does not match (the raw ${...} text appears).
+5.	Save the file in VS Code.
+
+
+-> Image: URL: https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSR42TvB0ELPVQw8i0K7F5BxcfzYhWDOT9LDIqkdjHsYg&s=10
+
+################ Step 6 – Run locally (F5)
+1.	In VS Code, open Run and Debug (Ctrl+Shift+D).
+2.	Select the profile Preview in Copilot (Edge) and press F5.
+3.	The toolkit will: start the Azure Function on http://localhost:7071, create a dev tunnel (public HTTPS URL), write it into OPENAPI_SERVER_URL, then provision 
+     the app to your tenant.
+4.	Sign in to the dev tunnel and Microsoft 365 if prompted.
+5.	Edge opens Microsoft 365 Copilot Chat. Select RepairsAgent (local) / (dev) from the agents pane.
+Quick API check (optional): open http://localhost:7071/api/repairs in a browser. You should see the JSON with a results array.
+
+
+
+---- install 
+
+winget install Microsoft.Azure.FunctionsCoreTools
+
+#########
+
+cd C:\Labs\RepairsAgent
+npm install
+npm run build
+az login
+
+az functionapp list --query "[].{name:name, rg:resourceGroup}" -o table
+
+
+func azure functionapp publish <function-app-name>
+
+---install npm
+
+npm install -g azure-functions-core-tools@4 --unsafe-perm true
+
+
+func --version      # should show 4.x
+
+####### 
+
+cd C:\Users\admin\AgentsToolkitProjects\RepairsAgent
+npm run build
+func azure functionapp publish sz37k6w8-7071
+
+#######
+
+npm uninstall -g azure-functions-core-tools
+npm install -g --allow-scripts=azure-functions-core-tools azure-functions-core-tools@4
+func --version
+
+
+
+######## m365 - copilot agent - Search - RepairAgent
+
+Prompt	Expected result
+List all repairs	 ------> Plugin called; one Adaptive Card per repair
+Which repairs are ---------> assigned to Karin?	Call with ?assignedTo=Karin; filtered cards only
+Show me details of the oil change repair	 ----> Card with FactSet: ticket, assignee, date
+What is the capital of France?	---> Plugin NOT called (no matching function)
+
+
+
+
+*************************************************
+
+#########   DAY - 5 - Demo Steps 
+
+*************************************************
+
+Step A1 – Scaffold a custom engine agent
+
+1.	VS Code > Agents Toolkit > Create a New Agent/App.
+2.	Select Custom Engine Agent > Basic Custom Engine Agent (an AI chat agent).
+3.	Language: TypeScript (or JavaScript).
+4.	LLM service: Azure OpenAI (or OpenAI). Enter the API key, endpoint and deployment name when prompted, or later in env/.env.playground.user / env/.env.dev.user.
+5.	Folder: C:\Labs. App name: StatefulAgent. Press Enter.
+6.	Run npm install in the terminal if it does not run automatically.
+
+
+##############################################################################################################
+###################### OpenAPi - Details : Users with : users@SinghEstate.onmicrosoft.com  Tenancy***********
+
+# This file includes environment variables that will not be committed to git by default. You can set these environment variables in your CI/CD system for your project.
+
+# Secrets. Keys prefixed with `SECRET_` will be masked in Microsoft 365 Agents Toolkit logs.
+
+SECRET_AZURE_OPENAI_API_KEY=2TwIM171V3f7nkUuNat7q371uJk87cRmHb0N0yItDQqo5XCpcd0sJQQJ99CKAC77bzfXJ3w3AAAAACOG07n7
+AZURE_OPENAI_ENDPOINT='https://infy-foundry11.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='model-router'
+
+################################# OpenAPi - Details : Users with purohitenterprises Tenancy *******:
+
+SECRET_AZURE_OPENAI_API_KEY=6574fOzNuwjxaRdCoV1bg0usNV3uPgq1jl1x8UPN9ts4hWlANbcJJQQJ99CKACYeBjFXJ3w3AAAAACOGDhge
+AZURE_OPENAI_ENDPOINT='https://infyfoundry1.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='gpt-5-mini'
+
+########################## OpenAPi - Details : Users with yadaventerprises Tenancy ***********
+
+SECRET_AZURE_OPENAI_API_KEY=EDbTMCiIqedubDHAoifV9LmQEeHDvFoJr2IwTGYNCDvNvhTD7xkPJQQJ99CKACfhMk5XJ3w3AAAAACOGz511
+AZURE_OPENAI_ENDPOINT='https://tuser14-2425-resource.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='gpt-5-mini'
+
+************ Step A3 – Add conversation and user state
+-----> Open src/agent.ts. Add the code below (adapt names to your template; the pattern is the same). It counts messages per conversation and remembers the user’s name across conversations.
+
+import { AgentApplication, MemoryStorage, TurnState, TurnContext } from "@microsoft/agents-hosting";
+import { AzureOpenAI } from "openai";
+
+// ---------- Storage (dev only: MemoryStorage is lost on restart; use Blob/Cosmos in prod) ----------
+const storage = new MemoryStorage();
+export const agentApp = new AgentApplication<TurnState>({ storage });
+
+// ---------- Azure OpenAI client ----------
+const client = new AzureOpenAI({
+  apiKey: process.env.AZURE_OPENAI_API_KEY ?? process.env.SECRET_AZURE_OPENAI_API_KEY,
+  endpoint: process.env.AZURE_OPENAI_ENDPOINT,
+  deployment: process.env.AZURE_OPENAI_DEPLOYMENT_NAME,
+  apiVersion: "2024-10-21",
+});
+
+// ---------- State shapes ----------
+type ChatMsg = { role: "user" | "assistant"; content: string };
+interface ConversationData { count: number; history: ChatMsg[] }   // CONVERSATION state
+interface UserData { name?: string }                                // USER state
+
+const convKey = (ctx: TurnContext) => `conv/${ctx.activity.conversation?.id}`;
+const userKey = (ctx: TurnContext) => `user/${ctx.activity.from?.id}`;
+
+async function loadState(ctx: TurnContext) {
+  const items = await storage.read([convKey(ctx), userKey(ctx)]);
+  const conv: ConversationData = {
+    count: items[convKey(ctx)]?.count ?? 0,
+    history: items[convKey(ctx)]?.history ?? [],
+  };
+  const user: UserData = { name: items[userKey(ctx)]?.name };
+  return { conv, user };
+}
+
+async function saveState(ctx: TurnContext, conv: ConversationData, user: UserData) {
+  await storage.write({
+    [convKey(ctx)]: { count: conv.count, history: conv.history.slice(-10) },  // keep last 10
+    [userKey(ctx)]: { name: user.name },
+  });
+}
+
+// ---------- One message handler ----------
+agentApp.onActivity("message", async (context: TurnContext) => {
+  const text = (context.activity.text ?? "").trim();
+  const { conv, user } = await loadState(context);
+
+  // Command: /reset -> clear CONVERSATION state only (user name is kept)
+  if (text.toLowerCase() === "/reset") {
+    await storage.delete([convKey(context)]);
+    await context.sendActivity("Conversation state cleared. (I still remember your name.)");
+    return;
+  }
+
+  // Command: "... my name is X" anywhere in the message -> USER state
+  const m = text.match(/my name is\s+([A-Za-z][A-Za-z\s'-]*)/i);
+  if (m) {
+    user.name = m[1].trim();
+    conv.count += 1;
+    await saveState(context, conv, user);
+    await context.sendActivity(`Nice to meet you, ${user.name}! I'll remember that. (message #${conv.count})`);
+    return;
+  }
+
+  // Every other message -> count it, then ask the LLM
+  conv.count += 1;
+  const name = user.name ?? "there";
+
+  const messages = [
+    { role: "system" as const, content:
+        `You are a helpful assistant. The user's name is ${user.name ?? "unknown"}. ` +
+        `If asked their name, answer from this. Keep answers short.` },
+    ...conv.history,
+    { role: "user" as const, content: text },
+  ];
+
+  let answer = "";
+  try {
+    const result = await client.chat.completions.create({
+      model: process.env.AZURE_OPENAI_DEPLOYMENT_NAME ?? "",
+      messages,
+    });
+    answer = result.choices[0]?.message?.content ?? "(no answer)";
+  } catch (err: any) {
+    answer = `LLM error: ${err?.status ?? ""} ${err?.message ?? err}`;
+  }
+
+  conv.history.push({ role: "user", content: text }, { role: "assistant", content: answer });
+  await saveState(context, conv, user);
+
+  await context.sendActivity(`Hi ${name}! (message #${conv.count})\n\n${answer}`);
+});
+
+
+*******************FEEDBACK LINK *******
+
+https://survey.zohopublic.com/zs/hWDkm4
+
+5th day FB_27SON1668_Fast Track FTE_Sandeep_VectorSense_27th Nov
+Your response would be greatly appreciated.
+ 
+ 
+$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$ DAY-6 - 30th Nov 2026 $$$$$$$$$$$$$$$$$$ 
+##############################################################################################################
+###################### OpenAPi - Details : Users with : users@SinghEstate.onmicrosoft.com  Tenancy****************
+
+SECRET_AZURE_OPENAI_API_KEY=2TwIM171V3f7nkUuNat7q371uJk87cRmHb0N0yItDQqo5XCpcd0sJQQJ99CKAC77bzfXJ3w3AAAAACOG07n7
+AZURE_OPENAI_ENDPOINT='https://infy-foundry11.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='model-router'
+AZURE_OPENAI_API_VERSION=2024-10-21
+
+################################# OpenAPi - Details : Users with purohitenterprises Tenancy *******:
+
+New Foundry Details
+
+SECRET_AZURE_OPENAI_API_KEY=7KBBGjaKPxrW9g1IGZGB9S5vO9XqpvoNO81htoBhPCSgRo911wtSJQQJ99CKACYeBjFXJ3w3AAAAACOGOh59
+AZURE_OPENAI_ENDPOINT='https://infosysffterg.openai.azure.com/'
+AZURE_OPENAI_DEPLOYMENT_NAME='model-router'
+AZURE_OPENAI_API_VERSION=2024-10-21
+
+
+########################## OpenAPi - Details : Users with yadaventerprises Tenancy ***********
+
+New Yadav enterpeise 30.11:
+
+SECRET_AZURE_OPENAI_API_KEY=37Nv0raFNs2gvg0hY27iSsuHtZyt45V3SStja9ky6aBYWBwKS0jpJQQJ99CKACYeBjFXJ3w3AAAAACOGBmd0
+AZURE_OPENAI_ENDPOINT=https://infyfoundry-new.openai.azure.com/
+AZURE_OPENAI_DEPLOYMENT_NAME=gpt-6.2-astra
+AZURE_OPENAI_MODEL=gpt-6.2-astra
+AZURE_OPENAI_API_VERSION=2024-10-21
+
+ 
+*********** Demo Steps -1- day6
+
+mkdir C:\Labs\autogen-lab
+cd C:\Labs\autogen-lab
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1    
+
+#install Autogen-agentchat
+pip install -U "autogen-agentchat" "autogen-ext[openai,azure]" python-dotenv
+pip show autogen-agentchat               # note the version (0.7.x expected)
+
+--> Please create a .env file & please update the below details:
+
+AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com/
+AZURE_OPENAI_API_KEY=<your-key>
+AZURE_OPENAI_DEPLOYMENT=gpt-4o
+AZURE_OPENAI_MODEL=gpt-4o
+AZURE_OPENAI_API_VERSION=2024-10-21
+
+--> Create configpy & paste the belwo code:
+###########################
+
+#config.py
+
+import os
+from dotenv import load_dotenv
+from autogen_core.models import ModelFamily
+from autogen_ext.models.openai import AzureOpenAIChatCompletionClient
+
+load_dotenv()  # reads your .env file
+
+def get_model_client():
+    return AzureOpenAIChatCompletionClient(
+        azure_deployment=os.getenv("AZURE_OPENAI_DEPLOYMENT"),   # model-router
+        model=os.getenv("AZURE_OPENAI_MODEL"),                   # model-router
+        api_version=os.getenv("AZURE_OPENAI_API_VERSION"),
+        azure_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
+        api_key=os.getenv("AZURE_OPENAI_API_KEY"),
+        model_info={
+            "vision": False,
+            "function_calling": True,
+            "json_output": True,
+            "structured_output": True,
+            "family": ModelFamily.UNKNOWN,
+        },
+    )
+
+##### Save the file 
+
+##--> Create & update the  hello_agent.py  file & paste the below code:
+
+
+import asyncio
+from autogen_agentchat.agents import AssistantAgent
+from config import get_model_client
+import warnings
+warnings.filterwarnings("ignore", message="Resolved model mismatch")
+ 
+async def main():
+    client = get_model_client()
+    agent = AssistantAgent("assistant", model_client=client)
+    result = await agent.run(task="Say hello to the Day 6 class in one line.")
+    print(result.messages[-1].content)
+    await client.close()
+ 
+asyncio.run(main())
+
+
+
+###########trouble shooting steps **************
+
+.\.venv\Scripts\python.exe -m pip install -U autogen-agentchat "autogen-ext[openai,azure]" python-dotenv
+.\.venv\Scripts\python.exe .\hello_agent.py
+
+
+#### please create  demo_single.py - SINGLE AGENT DEMO 
+
+import asyncio
+from autogen_agentchat.agents import AssistantAgent
+from autogen_agentchat.ui import Console
+from config import get_model_client
+ 
+TASK = ("Plan a 3-night business trip to Mumbai for an employee. "
+        "Check it against policy (hotel max Rs 6,500/night in metro cities), "
+        "estimate the cost with a Rs 9,000 flight, and give a final recommendation.")
+ 
+async def main():
+    client = get_model_client()
+    agent = AssistantAgent(
+        "travel_assistant", model_client=client,
+        system_message="You are a helpful corporate travel assistant.")
+    await Console(agent.run_stream(task=TASK))
+    await client.close()
+ 
+asyncio.run(main())
+
+  ### and run it :   python demo_single.py  & see the output 
+
+  ######  Sequential pipeline - with Two Agents (demo_roundrobin.py) 
+  #- 1st Agent (1) writer Agent - Author  - Writes SUmmary ,   
+  #  2nd Agent (2) critic - Reviewer  - Checks for missing facts (dates, total costs, policy check) - Approve 
+
+
+  import asyncio
+  from autogen_agentchat.agents import AssistantAgent
+  from autogen_agentchat.teams import RoundRobinGroupChat
+  from autogen_agentchat.conditions import TextMentionTermination, MaxMessageTermination
+  from autogen_agentchat.ui import Console
+  from config import get_model_client
+
+  TASK = "Write a 5-line travel request summary for a 3-night Mumbai trip (hotel Rs 6,000/night, flight Rs 9,000)."
+
+  async def main():
+      client = get_model_client()
+      writer = AssistantAgent("writer", model_client=client,
+          system_message="You write short, clear travel request summaries. Revise when the critic gives feedback.")
+      critic = AssistantAgent("critic", model_client=client,
+          system_message=("You review travel summaries for missing facts (dates, total cost, policy check). "
+                          "Give numbered feedback. If the summary is complete, reply only with APPROVE."))
+      stop = TextMentionTermination("APPROVE") | MaxMessageTermination(8)
+      team = RoundRobinGroupChat([writer, critic], termination_condition=stop)
+      await Console(team.run_stream(task=TASK))
+      await client.close()
+
+  asyncio.run(main())
+
+
+  ############ Demo: Group Chat Manager - Multiple Agents - Selector 
+  ########### Group Chat Manager-Selects the Agents automatically
+
+  import asyncio
+  from autogen_agentchat.agents import AssistantAgent
+  from autogen_agentchat.teams import SelectorGroupChat
+  from autogen_agentchat.conditions import TextMentionTermination, MaxMessageTermination
+  from autogen_agentchat.ui import Console
+  from config import get_model_client
+
+  async def main():
+      client = get_model_client()
+      planner = AssistantAgent("planner", model_client=client,
+          description="Breaks the request into steps and assigns them. Speaks first.",
+          system_message="You are a planner. List the steps and say which agent should do each.")
+      poet = AssistantAgent("poet", model_client=client,
+          description="Writes a two-line poem about the topic.",
+          system_message="Write exactly two rhyming lines.")
+      fact_checker = AssistantAgent("fact_checker", model_client=client,
+          description="Checks facts and numbers in what others wrote.",
+          system_message="Check facts. When all work is done, reply with DONE.")
+
+      team = SelectorGroupChat(
+          [planner, poet, fact_checker], model_client=client,
+          termination_condition=TextMentionTermination("DONE") | MaxMessageTermination(10))
+      await Console(team.run_stream(task="Write a two-line poem about Mumbai and check any facts in it."))
+      await client.close()
+
+  asyncio.run(main())
+
+*************** Semantic Kernel - demo
+
+
+pip install semantic-kernel langgraph langchain-openai autogen-agentchat "autogen-ext[openai]"
+
+
+******** troubleshooting steps : 
+
+python -m pip install --upgrade pip
+pip install semantic-kernel langgraph langchain-openai autogen-agentchat "autogen-ext[openai]" python-dotenv
+
+
+*************** Please install - python 3.12    - DONT install 3.15 / 3.14 - it trouble 
+
+deactivate
+winget install Python.Python.3.12
+
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python --version
+  python -m pip install --upgrade pip
+pip install semantic-kernel langgraph langchain-openai autogen-agentchat "autogen-ext[openai]" python-dotenv
+
+
+##################Python -> 3.12 Version free downlad windows: 
+
+URL:   https://www.python.org/downloads/release/python-3120/
+
+*****************************New Virtual ENV steps ***********************************************
+
+# Check Python version
+python --version
+
+# Create a venv in the current folder (named .venv)
+python -m venv .venv
+
+# Create one with a specific Python version (if several are installed)
+py -3.12 -m venv .venv
+
+# Activate (PowerShell)
+.\.venv\Scripts\Activate.ps1
+
+#upgrade PIP & Install -semantic-kernel langgraph langchain-openai autogen-agentchat
+
+python -m pip install --upgrade pip
+pip install semantic-kernel langgraph langchain-openai autogen-agentchat "autogen-ext[openai]" python-dotenv
+
+
+****************************************************************************
+++++++++++********************** DAY - 7 : ***************************+++++++++++++++++
+****************************************************************************
+
+##############################################################################################################
+###################### OpenAPi - Details : Users with : users@SinghEstate.onmicrosoft.com  Tenancy****************
+
+AZURE_OPENAI_API_KEY=B3AxDmh08Ry8Xh4oO5XbitS95PfUrxASUcE4uGCiHpkf7CAeKql6JQQJ99CLAC77bzfXJ3w3AAAAACOGQDDY
+AZURE_OPENAI_ENDPOINT=https://infy-foundry131.openai.azure.com/
+AZURE_OPENAI_DEPLOYMENT=model-router
+AZURE_OPENAI_MODEL=model-router
+AZURE_OPENAI_API_VERSION=2024-10-21
+
+################################# OpenAPi - Details : Users with purohitenterprises Tenancy *******:
+
+New Foundry Details
+
+AZURE_OPENAI_API_KEY=2lw6iDHmWujbXV6AsZTxFdvbQ1q4BfOx4YjQtZGFSWQM8CaPiw7RJQQJ99CLACYeBjFXJ3w3AAAAACOGaahV
+AZURE_OPENAI_ENDPOINT=https://infosysffte.openai.azure.com/
+AZURE_OPENAI_DEPLOYMENT=model-router
+AZURE_OPENAI_MODEL=model-router
+AZURE_OPENAI_API_VERSION=2024-10-21
+
+
+########################## OpenAPi - Details : Users with yadaventerprises Tenancy ***********
+
+New Yadav enterpeise 30.11:
+
+AZURE_OPENAI_ENDPOINT=https://infy-traning.openai.azure.com/
+AZURE_OPENAI_API_KEY=Cpylmy5eZyKrQC6CwYTFkRba4GhJxEe1conyB70lXnnaUFMo7DA5JQQJ99CLACYeBjFXJ3w3AAAAACOG41KV
+AZURE_OPENAI_DEPLOYMENT=model-router
+AZURE_OPENAI_MODEL=model-router
+AZURE_OPENAI_API_VERSION=2024-10-21
+
+
+
+********** Please create Virtual Env 
+
+Create virtual environment
+
+python -m venv venv
+
+.\venv\Scripts\Activate.ps1
+
+## then install few libraries
+
+pip install semantic-kernel langgraph langchain-openai autogen-agentchat "autogen-ext[openai]" python-dotenv
+
+###### please create config.py  file  - Central configuration. Reads the values from the .env file in this folder.
+
+import os
+ 
+from dotenv import load_dotenv
+import warnings
+warnings.filterwarnings("ignore", message="Resolved model mismatch")
+
+load_dotenv(override=True)
+ 
+ENDPOINT = os.environ["AZURE_OPENAI_ENDPOINT"]
+API_KEY = os.environ["AZURE_OPENAI_API_KEY"]
+DEPLOYMENT = os.environ["AZURE_OPENAI_DEPLOYMENT"]
+MODEL = os.getenv("AZURE_OPENAI_MODEL", DEPLOYMENT)
+API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-10-21")
+ 
+ 
+def get_autogen_client():
+    """AutoGen model client for an Azure OpenAI deployment (works with model-router)."""
+    from autogen_ext.models.openai import AzureOpenAIChatCompletionClient
+ 
+    return AzureOpenAIChatCompletionClient(
+        azure_deployment=DEPLOYMENT,
+        model=MODEL,
+        api_version=API_VERSION,
+        azure_endpoint=ENDPOINT,
+        api_key=API_KEY,
+        # AutoGen does not know "model-router", so we describe its abilities.
+        model_info={
+            "vision": False,
+            "function_calling": True,
+            "json_output": True,
+            "family": "unknown",
+            "structured_output": True,
+        },
+    )
+
+
+**** Please create hello_agent.py  - Connection test: one plain call to the Azure OpenAI deployment through AutoGen 
+
+import asyncio
+ 
+from autogen_core.models import UserMessage
+ 
+from config import get_autogen_client
+ 
+ 
+async def main():
+    client = get_autogen_client()
+    result = await client.create(
+        [UserMessage(content="Say hello in one short sentence.", source="user")]
+    )
+    print(result.content)
+    await client.close()
+ 
+ 
+asyncio.run(main())
+
+##############
+############# Please create sk_plugin.py  
+##############
+
+
+"""Native Semantic Kernel plugin: plain Python methods the LLM can discover and call."""
+
+from typing import Annotated
+ 
+from semantic_kernel.functions import kernel_function
+ 
+ORDERS = {"A100": "Shipped", "A200": "Processing", "A300": "Delivered"}
+ 
+ 
+class OrderPlugin:
+    @kernel_function(
+        name="get_order_status",
+        description="Get the current status of a customer order from its order ID.",
+    )
+    def get_order_status(
+        self, order_id: Annotated[str, "Order ID such as A100"]
+    ) -> str:
+        return ORDERS.get(order_id.upper(), "Order not found")
+ 
+    @kernel_function(
+        name="cancel_order",
+        description="Cancel an order. Only orders with status Processing can be cancelled.",
+    )
+    def cancel_order(self, order_id: Annotated[str, "Order ID such as A200"]) -> str:
+        oid = order_id.upper()
+        status = ORDERS.get(oid)
+        if status is None:
+            return "Order not found"
+        if status != "Processing":
+            return f"Cannot cancel: order {oid} is already {status}"
+        ORDERS[oid] = "Cancelled"
+        return f"Order {oid} has been cancelled"
+ 
+    @kernel_function(
+        name="get_refund_policy",
+        description="Get the company refund policy text.",
+    )
+    def get_refund_policy(self) -> str:
+        return "Refunds are issued within 5 working days for cancelled or damaged orders."
+
+
+################################################
+##########  CREATE FILE  demo_sk_plugin.py
+##############################################
+
+"""Demo 1: Semantic Kernel native plugin + automatic function calling (the modern planner)."""
+import asyncio
+ 
+from semantic_kernel import Kernel
+from semantic_kernel.connectors.ai.function_choice_behavior import FunctionChoiceBehavior
+from semantic_kernel.connectors.ai.open_ai import (
+    AzureChatCompletion,
+    AzureChatPromptExecutionSettings,
+)
+from semantic_kernel.contents import ChatHistory
+from semantic_kernel.filters import FilterTypes, FunctionInvocationContext
+ 
+import config
+from sk_plugins import OrderPlugin
+ 
+ 
+async def log_calls(context: FunctionInvocationContext, next):
+    """Filter: prints every plugin function the model decides to call."""
+    print(f"   [tool call]   {context.function.plugin_name}.{context.function.name}"
+          f"({dict(context.arguments)})")
+    await next(context)
+    print(f"   [tool result] {context.result}")
+ 
+ 
+async def main():
+    kernel = Kernel()
+    chat = AzureChatCompletion(
+        service_id="chat",
+        deployment_name=config.DEPLOYMENT,
+        endpoint=config.ENDPOINT,
+        api_key=config.API_KEY,
+        api_version=config.API_VERSION,
+    )
+    kernel.add_service(chat)
+    kernel.add_plugin(OrderPlugin(), plugin_name="orders")
+    kernel.add_filter(FilterTypes.FUNCTION_INVOCATION, log_calls)
+ 
+    print("Functions the model can see:", list(kernel.plugins["orders"].functions))
+ 
+    settings = AzureChatPromptExecutionSettings()
+    settings.function_choice_behavior = FunctionChoiceBehavior.Auto()
+ 
+    history = ChatHistory(system_message="You are a helpful order-support assistant.")
+    prompts = [
+        "What is the status of order A100?",
+        "Check order A200 and cancel it if it is still processing.",
+        "Now try to cancel A100 and also tell me the refund policy.",
+    ]
+    for prompt in prompts:
+        print(f"\nUSER: {prompt}")
+        history.add_user_message(prompt)
+        reply = await chat.get_chat_message_content(
+            chat_history=history, settings=settings, kernel=kernel
+        )
+        print(f"ASSISTANT: {reply.content}")
+        history.add_message(reply)
+ 
+ 
+asyncio.run(main())
+
+##############################
+Demo 2: Semantic Kernel memory
+
+Goal
+
+Show memory at two levels: short-term (the conversation) and long-term (data that survives a restart).
+Part B adds semantic search with embeddings.
+
+Part A: file-backed memory plugin (works with your current .env)
+
+Short-term memory is the ChatHistory object.
+
+Long-term memory is a plugin whose save_note and recall_notes
+
+
+
+########################   Plesae create  "demo_sk_memory.py"
+
+"""Demo 2A: Semantic Kernel memory.
+Short-term memory = ChatHistory. Long-term memory = a plugin that stores notes in a file.
+ 
+Run 1:  python demo_sk_memory.py save
+Run 2:  python demo_sk_memory.py recall      (a brand new process, still remembers)
+"""
+import asyncio
+import json
+import sys
+from pathlib import Path
+from typing import Annotated
+ 
+from semantic_kernel import Kernel
+from semantic_kernel.connectors.ai.function_choice_behavior import FunctionChoiceBehavior
+from semantic_kernel.connectors.ai.open_ai import (
+    AzureChatCompletion,
+    AzureChatPromptExecutionSettings,
+)
+from semantic_kernel.contents import ChatHistory
+from semantic_kernel.filters import FilterTypes, FunctionInvocationContext
+from semantic_kernel.functions import kernel_function
+ 
+import config
+ 
+MEMORY_FILE = Path("memory.json")
+ 
+ 
+class MemoryPlugin:
+    """A tiny memory connector: swap the JSON file for Redis, Azure AI Search, etc."""
+ 
+    def _load(self) -> list[str]:
+        return json.loads(MEMORY_FILE.read_text()) if MEMORY_FILE.exists() else []
+ 
+    @kernel_function(
+        name="save_note",
+        description="Save an important fact about the user when asked to remember something.",
+    )
+    def save_note(self, note: Annotated[str, "The fact to remember"]) -> str:
+        notes = self._load()
+        notes.append(note)
+        MEMORY_FILE.write_text(json.dumps(notes, indent=2))
+        return "Saved."
+ 
+    @kernel_function(
+        name="recall_notes",
+        description="Return all saved notes about the user. Use when past facts are needed.",
+    )
+    def recall_notes(self) -> str:
+        notes = self._load()
+        return "\n".join(notes) if notes else "No notes saved yet."
+ 
+ 
+async def log_calls(context: FunctionInvocationContext, next):
+    print(f"   [tool call] {context.function.plugin_name}.{context.function.name}"
+          f"({dict(context.arguments)})")
+    await next(context)
+ 
+ 
+async def ask(chat, kernel, settings, history, text):
+    print(f"\nUSER: {text}")
+    history.add_user_message(text)
+    reply = await chat.get_chat_message_content(
+        chat_history=history, settings=settings, kernel=kernel
+    )
+    print(f"ASSISTANT: {reply.content}")
+    history.add_message(reply)
+ 
+ 
+async def main(mode: str):
+    kernel = Kernel()
+    chat = AzureChatCompletion(
+        service_id="chat",
+        deployment_name=config.DEPLOYMENT,
+        endpoint=config.ENDPOINT,
+        api_key=config.API_KEY,
+        api_version=config.API_VERSION,
+    )
+    kernel.add_service(chat)
+    kernel.add_plugin(MemoryPlugin(), plugin_name="memory")
+    kernel.add_filter(FilterTypes.FUNCTION_INVOCATION, log_calls)
+ 
+    settings = AzureChatPromptExecutionSettings()
+    settings.function_choice_behavior = FunctionChoiceBehavior.Auto()
+    history = ChatHistory(
+        system_message="You are a personal assistant. Save facts the user wants "
+        "remembered, and check saved notes before saying you do not know something."
+    )
+ 
+    if mode == "save":
+        await ask(chat, kernel, settings, history,
+                  "Remember that I am training on Semantic Kernel and my project folder is autogen-lab.")
+        # short-term memory: same ChatHistory object, no plugin needed
+        await ask(chat, kernel, settings, history, "What is my project folder called?")
+    else:
+        # new process, empty ChatHistory: only the file-based memory can answer
+        await ask(chat, kernel, settings, history, "What do you know about me and my project?")
+ 
+ 
+asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else "save"))
+
+#####################################################
+##################### Please create & test : please create file: sk_vector_memory.py 
+##################################################
+
+"""Demo 2B (optional): Semantic Kernel vector-store memory (embeddings + RAG).
+Needs an embedding deployment, e.g. text-embedding-3-small. Add to .env:
+    AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-small
+    AZURE_OPENAI_EMBEDDING_DIMS=1536
+"""
+import asyncio
+import os
+from dataclasses import dataclass, field
+from typing import Annotated
+from uuid import uuid4
+ 
+from semantic_kernel.connectors.ai.open_ai import (
+    AzureChatCompletion,
+    AzureChatPromptExecutionSettings,
+    AzureTextEmbedding,
+)
+from semantic_kernel.connectors.in_memory import InMemoryCollection
+from semantic_kernel.contents import ChatHistory
+from semantic_kernel.data.vector import VectorStoreField, vectorstoremodel
+ 
+import config
+ 
+EMBED_DEPLOYMENT = os.environ["AZURE_OPENAI_EMBEDDING_DEPLOYMENT"]
+EMBED_DIMS = int(os.getenv("AZURE_OPENAI_EMBEDDING_DIMS", "1536"))
+ 
+FACTS = [
+    "Refunds are issued within 5 working days for cancelled or damaged orders.",
+    "Standard delivery takes 3 to 5 working days within India.",
+    "Premium members get free express delivery on all orders.",
+    "Support is available Monday to Friday from 9 AM to 6 PM IST.",
+    "Orders can be cancelled only while the status is Processing.",
+    "Gift cards never expire and can be used on any product.",
+]
+ 
+ 
+@vectorstoremodel(collection_name="company_faq")
+@dataclass
+class FaqRecord:
+    text: Annotated[str, VectorStoreField("data", is_full_text_indexed=True)]
+    embedding: Annotated[
+        list[float] | str | None, VectorStoreField("vector", dimensions=EMBED_DIMS)
+    ] = None
+    id: Annotated[str, VectorStoreField("key")] = field(default_factory=lambda: str(uuid4()))
+ 
+    def __post_init__(self):
+        if self.embedding is None:
+            self.embedding = self.text  # the collection turns this text into a vector
+ 
+ 
+async def main():
+    embedder = AzureTextEmbedding(
+        deployment_name=EMBED_DEPLOYMENT,
+        endpoint=config.ENDPOINT,
+        api_key=config.API_KEY,
+        api_version=config.API_VERSION,
+    )
+    chat = AzureChatCompletion(
+        deployment_name=config.DEPLOYMENT,
+        endpoint=config.ENDPOINT,
+        api_key=config.API_KEY,
+        api_version=config.API_VERSION,
+    )
+ 
+    async with InMemoryCollection(record_type=FaqRecord, embedding_generator=embedder) as col:
+        await col.ensure_collection_exists()
+        await col.upsert([FaqRecord(text=t) for t in FACTS])
+ 
+        question = "How long do I wait for my money back if I cancel?"
+        results = await col.search(question, top=2)
+        context = []
+        async for item in results.results:
+            print(f"score={item.score}  {item.record.text}")
+            context.append(item.record.text)
+ 
+        history = ChatHistory(
+            system_message="Answer only from the context. If it is missing, say you do not know."
+        )
+        history.add_user_message("Context:\n" + "\n".join(context) + f"\n\nQuestion: {question}")
+        reply = await chat.get_chat_message_content(
+            chat_history=history, settings=AzureChatPromptExecutionSettings()
+        )
+        print("\nANSWER:", reply.content)
+ 
+ 
+asyncio.run(main())
+
+
+######### update the .env file with below 2 lines:
+
+AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-3-small
+AZURE_OPENAI_EMBEDDING_DIMS=1536
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
