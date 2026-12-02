@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayGuard | Payment Operations Console</title>
+<style>
+:root{
+  --navy:#0F1B2D; --navy2:#16263d; --teal:#0E7C86; --teal-soft:#E3F3F4; --ink:#1B2733; --muted:#5B6B7B;
+  --line:#E3E8EE; --bg:#F4F6FA; --card:#fff; --green:#2E9E6B; --amber:#D68A0C; --red:#D9534F; --blue:#3B6FD4; --slate:#6B7A8A;
+  --radius:12px; --shadow:0 1px 2px rgba(15,27,45,.06),0 4px 14px rgba(15,27,45,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",Inter,system-ui,-apple-system,Roboto,Arial,sans-serif}
+button,select,textarea,input{font:inherit;color:inherit}
+.topbar{background:var(--navy);color:#fff;display:flex;align-items:center;gap:20px;padding:0 28px;height:64px;position:sticky;top:0;z-index:20}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:18px;letter-spacing:.2px}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--teal);display:grid;place-items:center}
+.logo svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.brand small{display:block;font-weight:400;font-size:11px;color:#9FB0C3;letter-spacing:.6px;text-transform:uppercase;margin-top:-2px}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;background:rgba(255,255,255,.1);color:#D6E0EA}
+.dot{width:8px;height:8px;border-radius:50%;background:#7DD3A8}.dot.off{background:#F2A93B}
+.who{display:flex;align-items:center;gap:8px;font-size:12px;color:#9FB0C3}
+.who select{background:var(--navy2);border:1px solid #2a3d58;color:#fff;border-radius:8px;padding:7px 10px;min-width:210px}
+.btn{border:0;border-radius:9px;padding:9px 16px;font-weight:600;cursor:pointer;transition:filter .15s,transform .05s}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--teal);color:#fff}.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;border:1px solid #2a3d58;color:#C9D6E4;padding:7px 12px;font-size:12px}
+.btn.green{background:var(--green);color:#fff}.btn.red{background:#fff;color:var(--red);border:1px solid #F0C3C1}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+main{max-width:1280px;margin:0 auto;padding:24px 28px 60px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}
+.kpi{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;display:flex;gap:14px;align-items:center}
+.kpi .ic{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;flex:none}
+.kpi .ic svg{width:21px;height:21px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.kpi b{display:block;font-size:24px;line-height:1.1;font-family:Cambria,Georgia,serif}
+.kpi span{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:360px 1fr;gap:20px;align-items:start}
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card h2{margin:0;font-size:15px;font-family:Cambria,Georgia,serif}
+.card .hd{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+.card .bd{padding:18px 20px}
+textarea{width:100%;min-height:104px;border:1px solid var(--line);border-radius:10px;padding:11px 12px;resize:vertical;background:#FBFCFE}
+textarea:focus{outline:2px solid var(--teal-soft);border-color:var(--teal)}
+.hint{color:var(--muted);font-size:12px;margin:6px 0 12px}
+.chips{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}
+.chip{text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 11px;cursor:pointer;font-size:12.5px}
+.chip:hover{border-color:var(--teal);background:var(--teal-soft)}
+.chip b{display:block;font-size:12px;color:var(--teal)}
+.chip em{font-style:normal;color:var(--muted)}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;padding:11px 16px;background:#FAFBFD;border-bottom:1px solid var(--line)}
+td{padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr{cursor:pointer}tbody tr:hover{background:#F8FAFC}
+.right{text-align:right}.mono{font-family:Consolas,"Courier New",monospace;font-size:12.5px}
+.empty{padding:46px 20px;text-align:center;color:var(--muted)}
+.chip-s{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:700}
+.s-green{background:#E3F5EC;color:#1F7A50}.s-amber{background:#FDF1D9;color:#9A6204}.s-red{background:#FBE6E5;color:#B23B37}
+.s-blue{background:#E4ECFB;color:#2A55B0}.s-slate{background:#EBEEF2;color:#4B5A69}
+.lvl{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px}
+.lvl i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.sub{color:var(--muted);font-size:12px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:11px 18px;border-radius:10px;box-shadow:var(--shadow);z-index:60;display:none}
+.toast.err{background:#9B2C2C}
+/* drawer */
+#scrim{position:fixed;inset:0;background:rgba(15,27,45,.45);opacity:0;pointer-events:none;transition:.2s;z-index:30}
+#scrim.on{opacity:1;pointer-events:auto}
+#drawer{position:fixed;top:0;right:0;height:100%;width:min(640px,100%);background:var(--bg);z-index:40;transform:translateX(100%);transition:transform .25s ease;overflow-y:auto;box-shadow:-10px 0 40px rgba(15,27,45,.2)}
+#drawer.on{transform:none}
+.dh{background:var(--navy);color:#fff;padding:20px 24px;position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:flex-start}
+.dh h3{margin:0;font-family:Cambria,Georgia,serif;font-size:20px}
+.dh .sub{color:#9FB0C3}
+.x{background:none;border:0;color:#C9D6E4;font-size:24px;cursor:pointer;line-height:1}
+.sec{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);margin:16px 20px;padding:16px 18px}
+.sec h4{margin:0 0 12px;font-size:12px;letter-spacing:.7px;text-transform:uppercase;color:var(--muted)}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+.facts label{display:block;font-size:11.5px;color:var(--muted)}
+.facts div b{font-size:14px}
+.facts .big{grid-column:1/-1}.facts .big b{font-size:26px;font-family:Cambria,Georgia,serif}
+.flow{display:flex;gap:0;align-items:flex-start}
+.fs{flex:1;text-align:center;position:relative;font-size:11px;color:var(--muted)}
+.fs .c{width:28px;height:28px;border-radius:50%;margin:0 auto 6px;display:grid;place-items:center;background:#E8ECF1;color:#8795A3;font-weight:700;font-size:12px;position:relative;z-index:1}
+.fs:not(:last-child)::after{content:"";position:absolute;top:13px;left:50%;width:100%;height:2px;background:#E1E6EC}
+.fs.done .c{background:var(--green);color:#fff}.fs.done:not(:last-child)::after{background:var(--green)}
+.fs.active .c{background:var(--blue);color:#fff;box-shadow:0 0 0 5px #DCE6FA}
+.fs.wait .c{background:var(--amber);color:#fff;box-shadow:0 0 0 5px #FBEBC8}
+.fs.fail .c{background:var(--red);color:#fff}
+.fs.skip .c{background:#fff;border:2px dashed #CBD3DC;color:#A5B0BC}
+.fs.done,.fs.active,.fs.wait,.fs.fail{color:var(--ink);font-weight:600}
+.meter{height:12px;border-radius:99px;background:linear-gradient(90deg,#2E9E6B 0 25%,#E3B341 25% 60%,#D9534F 60% 100%);position:relative;margin:6px 0 4px}
+.meter i{position:absolute;top:-4px;width:4px;height:20px;border-radius:3px;background:var(--navy);transform:translateX(-2px);box-shadow:0 0 0 2px #fff}
+.scale{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-bottom:12px}
+.rl{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.rl:first-of-type{border-top:0}
+.pts{font-weight:700;color:var(--red);white-space:nowrap}
+.tag{font-size:10.5px;border-radius:5px;padding:1px 6px;background:var(--teal-soft);color:var(--teal);font-weight:700;margin-left:6px}
+.step{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:9px;background:#FBFCFE}
+.step .t{font-weight:700;font-size:13px}.step .t span{color:var(--teal);font-family:Consolas,monospace}
+.step .th{color:var(--muted);font-style:italic;margin:2px 0 6px}
+pre{margin:0;background:var(--navy);color:#D6E0EA;border-radius:8px;padding:9px 11px;font-size:11.5px;overflow:auto;font-family:Consolas,"Courier New",monospace}
+.brief{background:var(--teal-soft);border-radius:10px;padding:12px 14px;color:#0B4F56}
+.appr{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.appr:first-of-type{border-top:0}
+.av{width:30px;height:30px;border-radius:50%;background:var(--navy);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
+.need{background:#FDF1D9;color:#7A4D02;border-radius:9px;padding:9px 12px;margin-bottom:12px;font-weight:600}
+.info{background:#EBEEF2;color:#4B5A69;border-radius:9px;padding:9px 12px}
+.row{display:flex;gap:10px;margin-top:10px}.row .btn{flex:1}
+.log{font-size:12.5px}
+.log div{display:grid;grid-template-columns:64px 112px 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.log div:first-child{border-top:0}
+.log .tm{color:var(--muted);font-family:Consolas,monospace;font-size:11.5px}
+.log .nd{font-weight:700;color:var(--teal);text-transform:capitalize}
+@media(max-width:980px){.grid{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.who span{display:none}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5L15.5 10"/></svg></div>
+    <div>PayGuard<small>Payment operations console</small></div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="mode"><i class="dot"></i><span>Loading</span></span>
+  <label class="who"><span>Signed in as</span><select id="me"></select></label>
+  <button class="btn ghost" id="reset" title="Clear all demo cases and the ledger">Reset demo</button>
+</header>
+
+<main>
+  <section class="kpis" id="kpis"></section>
+  <section class="grid">
+    <aside class="card">
+      <div class="hd"><h2>New payment instruction</h2></div>
+      <div class="bd">
+        <textarea id="instr" placeholder="Describe one or more payments in plain English"></textarea>
+        <div class="hint">The AI planner splits the text into separate payment cases. Each case then runs through the risk workflow.</div>
+        <div class="chips" id="chips"></div>
+        <button class="btn primary" id="send" style="width:100%">Submit instruction</button>
+      </div>
+    </aside>
+    <section class="card">
+      <div class="hd"><h2>Payment cases</h2><span class="sub" id="count"></span></div>
+      <table>
+        <thead><tr><th>Case</th><th>Beneficiary</th><th class="right">Amount</th><th>Risk</th><th>Status</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty">No cases yet. Pick an example on the left and submit it.</div>
+    </section>
+  </section>
+</main>
+
+<div id="scrim"></div>
+<aside id="drawer"></aside>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S = {users: [], me: null, cases: [], open: null, sig: '', draft: ''};
+const SYM = {INR: '₹', USD: '$', EUR: '€'};
+const money = (a, c) => SYM[c] + new Intl.NumberFormat(c === 'INR' ? 'en-IN' : 'en-US', {maximumFractionDigits: 2}).format(a);
+const inr = n => '₹' + new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0}).format(n);
+const STATUS = {PROCESSING: ['Processing', 'blue'], AWAITING_APPROVAL: ['Awaiting approval', 'amber'], PAID: ['Paid', 'green'],
+                REJECTED: ['Rejected', 'slate'], BLOCKED: ['Blocked', 'red'], ERROR: ['Error', 'red']};
+const LVL = {LOW: '#2E9E6B', MEDIUM: '#D68A0C', HIGH: '#D9534F', BLOCKED: '#7B1E1E'};
+const EXAMPLES = [
+  ['Low risk: auto-paid', 'Known vendor, small amount', 'Pay 45,000 INR to Acme Supplies for invoice INV-1021'],
+  ['High risk: two approvers', 'Invoice mismatch found by the AI investigation', 'Pay 750,000 INR to Globex Logistics for invoice INV-2044'],
+  ['Medium risk: cross-border', 'One approver needed', 'Send $12,000 to Initech Software for INV-3001'],
+  ['Blocked after investigation', 'Near match on the sanctions list', 'Pay 300,000 INR to Crimson Holding Co for consulting'],
+  ['Multi-payment instruction', 'Planner splits it into two cases', 'Pay 45,000 INR to Acme Supplies for INV-1021 and 750,000 INR to Globex Logistics for INV-2044'],
+];
+const ICONS = {
+  total: '<path d="M4 6h16M4 12h16M4 18h10"/>', wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  paid: '<path d="M5 12l5 5L20 7"/>', stop: '<circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/>'};
+
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3600);
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts && {method: opts.method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(opts.body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Request failed');
+  return data;
+}
+
+/* ---------- list view ---------- */
+function kpi(color, icon, value, label) {
+  return `<div class="kpi"><div class="ic" style="background:${color}"><svg viewBox="0 0 24 24">${ICONS[icon]}</svg></div><div><b>${value}</b><span>${label}</span></div></div>`;
+}
+function renderList(stats) {
+  $('#kpis').innerHTML = kpi('#0E7C86', 'total', stats.total, 'Total cases') + kpi('#D68A0C', 'wait', stats.awaiting, 'Awaiting approval') +
+    kpi('#2E9E6B', 'paid', inr(stats.paid_inr), `Released (${stats.paid_count} payments)`) + kpi('#D9534F', 'stop', stats.stopped, 'Blocked or rejected');
+  $('#count').textContent = S.cases.length ? `${S.cases.length} case${S.cases.length > 1 ? 's' : ''}` : '';
+  $('#empty').style.display = S.cases.length ? 'none' : 'block';
+  $('#rows').innerHTML = S.cases.map(c => {
+    const [label, col] = STATUS[c.status] || ['?', 'slate'], p = c.payment;
+    const lvl = c.risk ? `<span class="lvl"><i style="background:${LVL[c.risk.level]}"></i>${c.risk.level} <span class="sub">${c.risk.score}</span></span>` : '<span class="sub">Scoring</span>';
+    return `<tr data-id="${c.id}"><td><b class="mono">${c.id}</b><div class="sub">${esc(p.requested_by_name)}</div></td>
+      <td><b>${esc(p.beneficiary)}</b><div class="sub">${esc(p.reference || p.purpose || '')}</div></td>
+      <td class="right"><b>${money(p.amount, p.currency)}</b></td><td>${lvl}</td><td><span class="chip-s s-${col}">${label}</span></td></tr>`;
+  }).join('');
+}
+
+/* ---------- detail drawer ---------- */
+const FLOW = [['validate', 'Validate'], ['screen', 'Risk screen'], ['investigate', 'AI investigation'], ['assess', 'Assessment'], ['human_approval', 'Approval'], ['execute', 'Release']];
+function flowHtml(d) {
+  const reached = new Set(d.audit.map(a => a.node));
+  const idxOf = n => (n === 'blocked' || n === 'rejected') ? 5 : FLOW.findIndex(f => f[0] === n);
+  const last = Math.max(...d.audit.map(a => idxOf(a.node)), 0);
+  const fin = ['PAID', 'BLOCKED', 'REJECTED'].includes(d.status);
+  return '<div class="flow">' + FLOW.map(([k, label], i) => {
+    let cls = 'pend', mark = i + 1;
+    if (i < last) { cls = reached.has(k) ? 'done' : 'skip'; mark = reached.has(k) ? '✓' : '–'; }
+    else if (i === last) {
+      if (d.status === 'PAID') { cls = 'done'; mark = '✓'; }
+      else if (d.status === 'BLOCKED' || d.status === 'REJECTED') { cls = 'fail'; mark = '✕'; }
+      else if (d.status === 'AWAITING_APPROVAL') { cls = 'wait'; mark = '!'; }
+      else if (!fin) cls = 'active';
+    }
+    if (i === 5 && d.status === 'BLOCKED') label = 'Blocked'; else if (i === 5 && d.status === 'REJECTED') label = 'Rejected';
+    return `<div class="fs ${cls}"><div class="c">${mark}</div>${label}</div>`;
+  }).join('') + '</div>';
+}
+function riskHtml(r) {
+  if (!r) return '<div class="sub">Scoring in progress</div>';
+  const rows = r.reasons.length ? r.reasons.map(x => `<div class="rl"><span>${esc(x.detail)}${x.source === 'investigation' ? '<span class="tag">AI found</span>' : ''}</span><span class="pts">+${x.points}</span></div>`).join('')
+    : '<div class="sub">No risk factors triggered.</div>';
+  return `<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:22px;font-family:Cambria,Georgia,serif">${r.score}<span class="sub"> / 100</span></b>
+    <span class="lvl"><i style="background:${LVL[r.level]}"></i>${r.level}</span></div>
+    <div class="meter"><i style="left:${Math.min(r.score, 100)}%"></i></div><div class="scale"><span>Low</span><span>Medium 25</span><span>High 60</span></div>${rows}`;
+}
+function evidenceHtml(ev) {
+  if (!ev.length) return '<div class="sub">No investigation was needed for this payment.</div>';
+  return ev.map(e => `<div class="step"><div class="t">Step ${e.step}: <span>${esc(e.tool)}</span></div><div class="th">${esc(e.thought)}</div><pre>${esc(JSON.stringify(e.result, null, 1))}</pre></div>`).join('');
+}
+function decisionHtml(d) {
+  const appr = d.approvals.map(a => `<div class="appr"><div class="av">${esc(a.approver_name.split(' ').map(w => w[0]).join(''))}</div>
+    <div><b>${esc(a.approver_name)}</b> <span class="chip-s ${a.decision === 'approve' ? 's-green' : 's-red'}">${a.decision === 'approve' ? 'Approved' : 'Rejected'}</span>
+    <div class="sub">${esc(a.comment || 'No comment')}</div></div></div>`).join('');
+  let panel = '';
+  if (d.status === 'AWAITING_APPROVAL') {
+    const got = d.approvals.filter(a => a.decision === 'approve').length, left = d.required_approvals - got, me = S.me;
+    let why = '';
+    if (!me.can_approve) why = `${esc(me.name)} (${esc(me.role)}) cannot approve payments. Switch user at the top right.`;
+    else if (me.id === d.payment.requested_by) why = 'Maker-checker rule: you raised this request, so another approver must review it.';
+    else if (d.approvals.some(a => a.approver_id === me.id)) why = 'You have already reviewed this case. A different approver is needed.';
+    panel = `<div class="need">${left} more approval${left > 1 ? 's' : ''} needed (${got} of ${d.required_approvals} received)</div>` + (why ? `<div class="info">${why}</div>` :
+      `<textarea id="cm" style="min-height:64px" placeholder="Comment for the audit trail (optional)">${esc(S.draft)}</textarea>
+       <div class="row"><button class="btn green" data-dec="approve">Approve payment</button><button class="btn red" data-dec="reject">Reject</button></div>`);
+  } else if (d.status === 'PAID') panel = `<div class="brief">Payment released. Reference <b class="mono">${esc(d.txn_id)}</b></div>`;
+  else if (d.status === 'BLOCKED' || d.status === 'REJECTED') panel = `<div class="info"><b>${d.status === 'BLOCKED' ? 'Blocked' : 'Rejected'}:</b> ${esc(d.outcome_reason || '')}</div>`;
+  else if (d.status === 'ERROR') panel = `<div class="info" style="background:#FBE6E5;color:#B23B37">${esc(d.error)}</div>`;
+  else panel = '<div class="info">The workflow is running. This view refreshes automatically.</div>';
+  return (appr ? appr : '') + (appr ? '<div style="height:10px"></div>' : '') + panel;
+}
+function renderDetail(d) {
+  const [label, col] = STATUS[d.status] || ['?', 'slate'], p = d.payment;
+  $('#drawer').innerHTML = `
+  <div class="dh"><div><h3>${d.id}</h3><div class="sub">Requested by ${esc(p.requested_by_name)} at ${esc(d.created_at.slice(11, 19))} UTC</div></div>
+    <div style="display:flex;gap:12px;align-items:center"><span class="chip-s s-${col}">${label}</span><button class="x" id="close">&times;</button></div></div>
+  <div class="sec"><h4>Payment</h4><div class="facts">
+    <div class="big"><label>Amount</label><b>${money(p.amount, p.currency)}</b></div>
+    <div><label>Beneficiary</label><b>${esc(p.beneficiary)}</b></div><div><label>Reference</label><b>${esc(p.reference || 'None')}</b></div>
+    <div><label>Purpose</label><b>${esc(p.purpose || 'Not stated')}</b></div><div><label>Approvals required</label><b>${d.risk ? d.required_approvals : '...'}</b></div></div></div>
+  <div class="sec"><h4>Workflow</h4>${flowHtml(d)}</div>
+  <div class="sec"><h4>Decision</h4>${decisionHtml(d)}</div>
+  ${d.summary ? `<div class="sec"><h4>AI briefing for the approver</h4><div class="brief">${esc(d.summary)}</div></div>` : ''}
+  <div class="sec"><h4>Risk assessment</h4>${riskHtml(d.risk)}</div>
+  <div class="sec"><h4>AI investigation (reasoning loop)</h4>${evidenceHtml(d.evidence)}</div>
+  <div class="sec"><h4>Audit trail</h4><div class="log">${d.audit.map(a => `<div><span class="tm">${esc(a.ts.slice(11, 19))}</span><span class="nd">${esc(a.node.replace('_', ' '))}</span><span>${esc(a.message)}</span></div>`).join('')}</div></div>`;
+  $('#close').onclick = closeDrawer;
+  const cm = $('#cm'); if (cm) cm.oninput = () => S.draft = cm.value;
+  document.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => decide(d.id, b.dataset.dec));
+}
+async function refreshDetail(force) {
+  if (!S.open) return;
+  const d = await api('/api/cases/' + S.open);
+  const sig = JSON.stringify([d.status, d.audit.length, d.approvals.length, S.me.id]);
+  if (force || sig !== S.sig) { S.sig = sig; const y = $('#drawer').scrollTop; renderDetail(d); $('#drawer').scrollTop = y; }
+}
+function openCase(id) { S.open = id; S.sig = ''; S.draft = ''; $('#drawer').classList.add('on'); $('#scrim').classList.add('on'); refreshDetail(true); }
+function closeDrawer() { S.open = null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); }
+async function decide(id, decision) {
+  try {
+    await api(`/api/cases/${id}/decision`, {method: 'POST', body: {approver_id: S.me.id, decision, comment: S.draft}});
+    S.draft = ''; toast(decision === 'approve' ? 'Approval recorded' : 'Rejection recorded'); setTimeout(() => refreshDetail(true), 400);
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ---------- init ---------- */
+async function refresh() {
+  try {
+    const data = await api('/api/cases'); S.cases = data.cases; renderList(data.stats); await refreshDetail(false);
+  } catch (e) { /* server restarting */ }
+}
+async function init() {
+  const cfg = await api('/api/config'); S.users = cfg.users;
+  $('#me').innerHTML = S.users.map(u => `<option value="${u.id}">${esc(u.name)} · ${esc(u.role)}</option>`).join('');
+  S.me = S.users[0]; $('#me').onchange = e => { S.me = S.users.find(u => u.id === e.target.value); S.sig = ''; refreshDetail(true); };
+  const m = $('#mode'); m.querySelector('span').textContent = cfg.mode === 'azure' ? 'AI: Azure OpenAI' : 'AI: offline rules mode';
+  m.querySelector('i').className = 'dot' + (cfg.mode === 'azure' ? '' : ' off');
+  $('#chips').innerHTML = EXAMPLES.map((e, i) => `<button class="chip" data-i="${i}"><b>${esc(e[0])}</b><em>${esc(e[1])}</em></button>`).join('');
+  document.querySelectorAll('.chip').forEach(b => b.onclick = () => { $('#instr').value = EXAMPLES[b.dataset.i][2]; });
+  $('#send').onclick = async () => {
+    const text = $('#instr').value.trim(); if (!text) return toast('Type or pick an instruction first', true);
+    $('#send').disabled = true;
+    try {
+      const r = await api('/api/instructions', {method: 'POST', body: {text, requested_by: S.me.id}});
+      toast(`${r.case_ids.length} case${r.case_ids.length > 1 ? 's' : ''} created (${r.method === 'ai' ? 'AI planner' : 'rule parser'})`);
+      $('#instr').value = ''; await refresh(); if (r.case_ids.length === 1) openCase(r.case_ids[0]);
+    } catch (e) { toast(e.message, true); } finally { $('#send').disabled = false; }
+  };
+  $('#reset').onclick = async () => { if (confirm('Clear all cases and ledger entries?')) { await api('/api/reset', {method: 'POST', body: {}}); closeDrawer(); refresh(); } };
+  $('#rows').onclick = e => { const tr = e.target.closest('tr'); if (tr) openCase(tr.dataset.id); };
+  $('#scrim').onclick = closeDrawer; document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+  refresh(); setInterval(refresh, 1500);
+}
+init();
+</script>
+</body>
+</html>
