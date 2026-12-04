@@ -1,0 +1,7 @@
+ProductionID,MachineID,Product,Quantity,Region
+P001,M001,Laptop,100,South
+P002,M002,Monitor,150,North
+P003,M003,Keyboard,200,West
+P004,M001,Mouse,120,South
+P005,M002,Laptop,80,North
+P006,M003,Monitor,170,West
