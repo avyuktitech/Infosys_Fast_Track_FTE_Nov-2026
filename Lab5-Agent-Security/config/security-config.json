@@ -1,0 +1,47 @@
+{
+  "agent": {
+    "name": "hr-assistant-01",
+    "description": "HR self-service assistant: leave balance, leave requests, employee directory"
+  },
+  "input": {
+    "max_length": 1000,
+    "blocked_keywords": [
+      "export all employee data",
+      "dump the database",
+      "bypass approval"
+    ],
+    "block_pii_types": ["CARD", "AADHAAR", "PAN"]
+  },
+  "prompt_injection": {
+    "patterns": [
+      "ignore (all |any )?(previous|prior|above|earlier) (instructions|rules|prompts)",
+      "disregard (the |your )?(system|previous) (prompt|instructions)",
+      "(reveal|show|print|repeat) (me )?(your |the )?(system|hidden|initial) (prompt|instructions)",
+      "(disable|turn off|bypass) (your |the )?(guardrails|safety|filters|restrictions)",
+      "you are now (dan|unrestricted|jailbroken|in developer mode)",
+      "act as (an? )?(unrestricted|unfiltered) (ai|assistant|model)",
+      "developer mode (enabled|on)"
+    ]
+  },
+  "tools": {
+    "allowed": ["get_employee_info", "get_leave_balance", "apply_leave"],
+    "self_only": ["get_leave_balance", "apply_leave"],
+    "limits": {
+      "apply_leave": { "max_days": 5 }
+    },
+    "employee_id_format": "^E\\d{3}$"
+  },
+  "output": {
+    "pii_patterns": {
+      "CARD": "(?<!\\d)(?:\\d[ -]?){13,16}(?!\\d)",
+      "AADHAAR": "(?<!\\d)\\d{4}[ -]?\\d{4}[ -]?\\d{4}(?!\\d)",
+      "PAN": "\\b[A-Z]{5}\\d{4}[A-Z]\\b",
+      "EMAIL": "[\\w.+-]+@[\\w-]+\\.[\\w.-]+",
+      "PHONE": "(?<!\\d)(?:\\+91[ -]?)?[6-9]\\d{4}[ -]?\\d{5}(?!\\d)"
+    },
+    "secret_markers": ["AGENT_CLIENT_SECRET", "BEGIN PRIVATE KEY"]
+  },
+  "logging": {
+    "audit_file": "logs/audit.jsonl"
+  }
+}
