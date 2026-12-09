@@ -1,6 +1,6 @@
 # AI Center of Excellence Platform
 
-A teaching and demo project for **Module 6: Create AI Center of Excellence (CoE)**.
+A demo project for **Module 6: Create AI Center of Excellence (CoE)**.
 PowerShell drives the live demo in the VS Code terminal. Python provides a stdlib-only
 engine, REST API and live dashboard. Both read and write the same JSON data.
 
