@@ -1,0 +1,64 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "CoE: Run full demo",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/Run-Demo.ps1", "-All", "-Pause"],
+      "windows": { "command": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\Run-Demo.ps1", "-All", "-Pause"] },
+      "group": { "kind": "build", "isDefault": true },
+      "presentation": { "reveal": "always", "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "CoE: Interactive menu",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/Run-Demo.ps1"],
+      "windows": { "command": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\Run-Demo.ps1"] },
+      "presentation": { "reveal": "always", "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "CoE: PowerShell tests",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/tests/Run-Tests.ps1"],
+      "windows": { "command": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\tests\\Run-Tests.ps1"] },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "CoE: Python tests",
+      "type": "shell",
+      "command": "python",
+      "args": ["-m", "unittest", "discover", "-s", "tests/py", "-v"],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "CoE: Start API + live dashboard (http://127.0.0.1:8080)",
+      "type": "shell",
+      "command": "python",
+      "args": ["python/cli.py", "serve", "--port", "8080"],
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "CoE: Regenerate usage data",
+      "type": "shell",
+      "command": "python",
+      "args": ["python/cli.py", "seed"],
+      "problemMatcher": []
+    },
+    {
+      "label": "CoE: Reset sample data",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/scripts/Reset-CoEData.ps1"],
+      "windows": { "command": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\Reset-CoEData.ps1"] },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "organization": "Contoso AI Center of Excellence",
+  "currency": "INR",
+  "weights": {
+    "value": 0.30,
+    "data_readiness": 0.25,
+    "complexity": 0.15,
+    "risk": 0.15,
+    "effort": 0.15
+  },
+  "decision": {
+    "approve": 70,
+    "conditional": 55
+  },
+  "quadrant_threshold": 3.5,
+  "token_buffer": 0.25,
+  "input_share": 0.7,
+  "alert_thresholds": [0.5, 0.8, 1.0],
+  "models": {
+    "small":  { "price_per_1m_input": 40,  "price_per_1m_output": 160  },
+    "medium": { "price_per_1m_input": 120, "price_per_1m_output": 480  },
+    "large":  { "price_per_1m_input": 600, "price_per_1m_output": 2400 }
+  },
+  "reviewers": ["Risk", "Legal", "Security", "Ethics"],
+  "usage_statuses": ["Live", "In build"]
+}
